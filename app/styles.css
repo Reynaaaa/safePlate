@@ -1,0 +1,53 @@
+:root {
+  --ink: #1f2328;
+  --muted: #5b6470;
+  --line: #d8dde3;
+  --bg: #f7f8fa;
+  --card: #fff;
+  --accent: #2f5d8a;
+  --bar: #6b7f95; /* neutral: no red/green until expert review */
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  color: var(--ink);
+  background: var(--bg);
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+main { max-width: 34rem; margin: 0 auto; padding: 1rem; }
+h1 { margin: 0.5rem 0 0; font-size: 1.6rem; }
+h2 { font-size: 1.15rem; margin: 0 0 0.5rem; }
+h3 { font-size: 1rem; margin: 1.25rem 0 0.5rem; }
+.tagline, .note, .muted { color: var(--muted); }
+.note { font-size: 0.9rem; }
+.demo-banner {
+  background: #fff4d6; border-bottom: 1px solid #e9d28c;
+  padding: 0.5rem 1rem; font-size: 0.9rem; text-align: center;
+}
+button {
+  font: inherit; padding: 0.7rem 1rem; border-radius: 0.5rem;
+  border: 1px solid var(--accent); background: var(--accent); color: #fff; cursor: pointer;
+}
+button.secondary { background: #fff; color: var(--accent); }
+#start-camera { width: 100%; margin: 0.75rem 0; }
+#camera-wrap { margin: 0.75rem 0; }
+#camera { width: 100%; border-radius: 0.5rem; background: #000; aspect-ratio: 4 / 3; object-fit: cover; }
+form label { display: block; margin: 0.5rem 0 0.25rem; font-size: 0.95rem; }
+.row { display: flex; gap: 0.5rem; }
+.row input { flex: 1; font: inherit; padding: 0.6rem; border: 1px solid var(--line); border-radius: 0.5rem; }
+.samples { margin: 1rem 0; }
+.samples ul { padding-left: 1.25rem; }
+.samples button { padding: 0.3rem 0.6rem; margin: 0.2rem 0; font-size: 0.9rem; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 0.75rem; padding: 1rem; margin: 1rem 0; }
+.meta { font-size: 0.9rem; color: var(--muted); margin: 0.25rem 0; }
+table { width: 100%; border-collapse: collapse; font-size: 0.95rem; }
+th, td { text-align: left; padding: 0.45rem 0.25rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-weight: 600; color: var(--muted); font-size: 0.85rem; }
+.bar { height: 0.4rem; background: var(--line); border-radius: 0.2rem; margin-top: 0.3rem; overflow: hidden; }
+.bar > span { display: block; height: 100%; background: var(--bar); }
+.ref { font-size: 0.8rem; color: var(--muted); }
+dl.nutrition { display: grid; grid-template-columns: 1fr auto; gap: 0.25rem 1rem; margin: 0; }
+dl.nutrition dt { color: var(--muted); }
+dl.nutrition dd { margin: 0; text-align: right; }
+.empty { border-style: dashed; }
+footer { font-size: 0.8rem; color: var(--muted); margin: 2rem 0 1rem; }
+a { color: var(--accent); }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }

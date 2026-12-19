@@ -1,0 +1,9 @@
+{
+  "name": "safeplate",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "npx --yes serve app -l 5173",
+    "test": "node --test"
+  }
+}
