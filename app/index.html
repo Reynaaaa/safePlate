@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SafePlate · Baby food scan (prototype)</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="demo-banner" role="note">
+    Prototype with <strong>demo data</strong>. Brands and numbers are made up, not real test results.
+  </div>
+
+  <main>
+    <header>
+      <h1>SafePlate</h1>
+      <p class="tagline">Scan a baby food to see its heavy-metal test results.</p>
+    </header>
+
+    <section id="scan" aria-labelledby="scan-h">
+      <h2 id="scan-h" class="visually-hidden">Scan</h2>
+      <div id="camera-wrap" hidden>
+        <video id="camera" playsinline muted></video>
+        <button type="button" id="stop-camera" class="secondary">Stop camera</button>
+      </div>
+      <button type="button" id="start-camera">Scan barcode with camera</button>
+      <p id="camera-note" class="note" hidden></p>
+
+      <form id="manual-form">
+        <label for="barcode-input">Or type the barcode number</label>
+        <div class="row">
+          <input id="barcode-input" inputmode="numeric" autocomplete="off" placeholder="e.g. 000000000017">
+          <button type="submit">Look up</button>
+        </div>
+      </form>
+
+      <details class="samples">
+        <summary>Try a demo product</summary>
+        <ul id="sample-list"></ul>
+      </details>
+    </section>
+
+    <section id="result" aria-live="polite"></section>
+
+    <footer>
+      <p>Test results come from manufacturer disclosures required by California
+        <a href="https://www.cdph.ca.gov/Programs/CEH/DFDCS/Pages/FDBPrograms/FoodSafetyProgram/AB899FAQ.aspx" target="_blank" rel="noopener">AB 899</a>
+        (in this prototype: demo values only). FDA action levels are enforcement guidance, not health thresholds.
+        SafePlate does not rank brands. Not medical advice.</p>
+    </footer>
+  </main>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
