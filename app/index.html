@@ -1,55 +1,50 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>SafePlate · Baby food scan (prototype)</title>
-  <link rel="stylesheet" href="styles.css">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SafePlate · Baby food heavy-metal lookup</title>
+<meta name="claude:search" content="A baby food lookup prototype. Search a product or brand, or scan a photo of its barcode, to see the lead, arsenic, cadmium and mercury results its maker published for each lot, with FDA action levels and the history across lots. Real California AB 899 disclosures for about 800 products. Similar to a food-safety barcode scanner app.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <div class="demo-banner" role="note">
-    Prototype with <strong>demo data</strong>. Brands and numbers are made up, not real test results.
+<header class="top">
+  <div class="wrap">
+    <a href="#" class="logo" aria-label="SafePlate home">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="14" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="16" cy="16" r="7" fill="var(--acc)"/></svg>
+      SafePlate
+    </a>
+    <h1 id="hero-title">What did the lab find in your baby's food?</h1>
+    <p class="lede">Heavy-metal results that baby food makers publish for each batch, in one place.</p>
+    <form id="search" role="search" autocomplete="off">
+      <label for="q" class="vh">Search a product, brand or barcode</label>
+      <input id="q" type="search" placeholder="Search a product, brand or barcode" enterkeyhint="search">
+      <label class="scan" for="photo">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7V4h3M21 7V4h-3M3 17v3h3M21 17v3h-3M7 8v8M10 8v8M13 8v8M16 8v8" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+        <span>Scan barcode</span>
+      </label>
+      <input id="photo" type="file" accept="image/*" capture="environment" class="vh">
+    </form>
+    <p id="scan-msg" class="scan-msg" role="status" hidden></p>
   </div>
+</header>
 
-  <main>
-    <header>
-      <h1>SafePlate</h1>
-      <p class="tagline">Scan a baby food to see its heavy-metal test results.</p>
-    </header>
+<main class="wrap" id="view" aria-live="polite">
+  <p class="loading">Loading products…</p>
+</main>
 
-    <section id="scan" aria-labelledby="scan-h">
-      <h2 id="scan-h" class="visually-hidden">Scan</h2>
-      <div id="camera-wrap" hidden>
-        <video id="camera" playsinline muted></video>
-        <button type="button" id="stop-camera" class="secondary">Stop camera</button>
-      </div>
-      <button type="button" id="start-camera">Scan barcode with camera</button>
-      <p id="camera-note" class="note" hidden></p>
+<footer class="wrap foot">
+  <p><strong>Where this comes from.</strong> Test results are brand disclosures required by California
+    <a href="https://www.cdph.ca.gov/Programs/CEH/DFDCS/Pages/FDBPrograms/FoodSafetyProgram/AB899FAQ.aspx">AB 899</a>,
+    compiled by <a href="https://detectlead.com/pages/lead-database-babyfood">detectlead.com</a> (CC-BY-SA 4.0) and cleaned by SafePlate.
+    Barcodes are matched from <a href="https://fdc.nal.usda.gov/">USDA FoodData Central</a>; matches marked "likely" are unverified.</p>
+  <p>FDA action levels are enforcement limits, not health thresholds. SafePlate doesn't rank brands or call a food safe. A result not listed may mean it wasn't detected or wasn't published. Not medical advice. Prototype for personal use.</p>
+</footer>
 
-      <form id="manual-form">
-        <label for="barcode-input">Or type the barcode number</label>
-        <div class="row">
-          <input id="barcode-input" inputmode="numeric" autocomplete="off" placeholder="e.g. 000000000017">
-          <button type="submit">Look up</button>
-        </div>
-      </form>
-
-      <details class="samples">
-        <summary>Try a demo product</summary>
-        <ul id="sample-list"></ul>
-      </details>
-    </section>
-
-    <section id="result" aria-live="polite"></section>
-
-    <footer>
-      <p>Test results come from manufacturer disclosures required by California
-        <a href="https://www.cdph.ca.gov/Programs/CEH/DFDCS/Pages/FDBPrograms/FoodSafetyProgram/AB899FAQ.aspx" target="_blank" rel="noopener">AB 899</a>
-        (in this prototype: demo values only). FDA action levels are enforcement guidance, not health thresholds.
-        SafePlate does not rank brands. Not medical advice.</p>
-    </footer>
-  </main>
-
-  <script type="module" src="app.js"></script>
+<script src="app.js"></script>
+<script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('input,textarea,select').forEach(e=>{if(/^[cr]|-o/.test(e.type)||!/[^a-z](file|select-m.*|pass(wd|words?|code|phrase|port)?|pwd|[a-z]*(secret|token)|(api|private)[\W_]*keys?|cc(n.*)?|(credit|debit)?card(n.*)?|cv[vc]|security[\W_]*(code|num.*)|ssn|iban|pin(code)?|t?otp|(account|routing)[\W_]*n(um(ber)?|o)|one-time)[^a-z]/i.test(['',e.type,e.id,e.name,e.autocomplete,e.ariaLabel,e.placeholder,e.labels?.[0]?.textContent,''].join().replace(/[A-Z]+/g,c=>' '+c)))was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>
 </body>
 </html>

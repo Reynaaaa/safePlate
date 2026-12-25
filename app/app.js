@@ -1,178 +1,272 @@
-import { METALS, findProduct, describeResult, latestTest, daysSince, normalizeBarcode } from './lib.js';
+// SafePlate baby food lookup prototype. Plain script, no build step.
+// Data: data/products.json, built by build_data.py from the cleaned AB 899 database.
+{
+  const METALS = [
+    { key: 'lead', label: 'Lead' },
+    { key: 'arsenic', label: 'Arsenic', sub: 'total' },
+    { key: 'cadmium', label: 'Cadmium' },
+    { key: 'mercury', label: 'Mercury' },
+  ];
+  const ZXING_URL = 'https://unpkg.com/@zxing/library@0.21.3/umd/index.min.js';
+  const PAGE = 48;
 
-const $ = (sel) => document.querySelector(sel);
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const $ = (s) => document.querySelector(s);
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const fmt = (n) => n.toLocaleString('en-US');
+  const ppb = (v) => (v >= 10 ? v.toFixed(0) : v >= 1 ? v.toFixed(1) : v.toFixed(2)).replace(/\.0+$/, '');
+  const digits = (s) => String(s || '').replace(/\D/g, '');
+  const codeKey = (s) => digits(s).replace(/^0+/, '');
 
-let products = [];
+  let D = null; // { brands, metals, products }
+  const state = { brand: null, cat: null, shown: PAGE };
 
-async function init() {
-  const res = await fetch('data/sample-products.json');
-  products = (await res.json()).products;
+  // ---------- data helpers ----------
+  const brandOf = (p) => D.brands[p.b];
+  const val = (lot, i) => lot[2 + i]; // number, "nd" or null
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const longMonths = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  function dateLabel(iso, monthOnly) {
+    if (!iso) return '';
+    const [y, m, d] = iso.split('-').map(Number);
+    return monthOnly ? `${longMonths[m - 1]} ${y}` : `${months[m - 1]} ${d}, ${y}`;
+  }
+  function lotLabel(lot, i) {
+    const [code, iso] = lot;
+    const monthOnly = /^[A-Za-z]+\d{4}$/.test(code);
+    if (iso && monthOnly) return `${dateLabel(iso, true)} results`;
+    if (iso) return `${dateLabel(iso)}${code && code !== iso ? ` · lot ${code}` : ''}`;
+    if (code) return `Lot ${code}`;
+    return `Result ${i + 1} (no lot published)`;
+  }
+  function latestDate(p) {
+    const l = p.l.find((x) => x[1]);
+    return l ? l[1] : null;
+  }
+  function median(a) {
+    if (!a.length) return null;
+    const s = [...a].sort((x, y) => x - y), m = s.length >> 1;
+    return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+  }
 
-  $('#sample-list').innerHTML = products
-    .map((p) => `<li><button type="button" class="secondary" data-code="${esc(p.barcode)}">${esc(p.brand)}: ${esc(p.name)}</button></li>`)
-    .join('');
-  $('#sample-list').addEventListener('click', (e) => {
-    const code = e.target.closest('button')?.dataset.code;
-    if (code) lookup(code);
+  // ---------- search ----------
+  function search(q) {
+    const terms = q.toLowerCase().split(/\s+/).filter(Boolean);
+    return D.products.filter((p) => {
+      if (state.brand != null && p.b !== state.brand) return false;
+      if (state.cat && p.c !== state.cat) return false;
+      if (!terms.length) return true;
+      const hay = p._hay;
+      return terms.every((t) => hay.includes(t));
+    });
+  }
+  function byBarcode(code) {
+    const k = codeKey(code);
+    if (k.length < 6) return [];
+    return D.products.filter((p) => p.u.some(([u]) => codeKey(u) === k));
+  }
+
+  // ---------- views ----------
+  function renderHome() {
+    $('.top').classList.remove('compact');
+    const q = $('#q').value.trim();
+    if (/^\d{8,14}$/.test(q.replace(/\s/g, ''))) return renderBarcode(q.replace(/\s/g, ''));
+    const res = search(q);
+    const filtering = q || state.brand != null || state.cat;
+    const totalLots = D._lots;
+    const brandCounts = D.brands.map((b, i) => [i, D.products.filter((p) => p.b === i).length]).sort((a, b) => b[1] - a[1]);
+    const cats = [...new Set(D.products.map((p) => p.c))].map((c) => [c, D.products.filter((p) => p.c === c).length]).sort((a, b) => b[1] - a[1]);
+
+    let html = '';
+    if (!filtering) {
+      html += `<div class="stats">
+        <div><b>${fmt(D.products.length)}</b>products</div>
+        <div><b>${D.brands.length}</b>brands</div>
+        <div><b>${fmt(totalLots)}</b>batch results</div>
+        <div><b>${fmt(D.products.filter((p) => p.u.length).length)}</b>with a barcode so far</div>
+      </div>
+      <div class="section"><h3>Try a product with a barcode</h3><p>Scan or type one of these barcodes, or tap to open it.</p>
+        <ul class="list">${D._examples.map(card).join('')}</ul></div>`;
+    }
+    html += `<div class="section"><h3>Brands</h3>
+      <div class="chips">${brandCounts.map(([i, n]) => `<button type="button" class="chip" data-brand="${i}" aria-pressed="${state.brand === i}">${esc(D.brands[i])}<small>${n}</small></button>`).join('')}</div></div>`;
+    html += `<div class="filters"><span class="count">${filtering ? `${fmt(res.length)} matching product${res.length === 1 ? '' : 's'}` : 'All products'}</span>
+      ${cats.map(([c, n]) => `<button type="button" class="chip" data-cat="${esc(c)}" aria-pressed="${state.cat === c}">${esc(c)}<small>${n}</small></button>`).join('')}</div>`;
+    if (!res.length) {
+      html += `<div class="empty"><h2>No products match</h2><p>Try a shorter search, such as one ingredient or the brand name.</p></div>`;
+    } else {
+      html += `<ul class="list">${res.slice(0, state.shown).map(card).join('')}</ul>`;
+      if (res.length > state.shown) html += `<p class="more"><button type="button" class="btn" id="more">Show ${fmt(Math.min(PAGE, res.length - state.shown))} more</button></p>`;
+    }
+    $('#view').innerHTML = html;
+  }
+
+  function card(p) {
+    const ld = latestDate(p);
+    return `<li><a class="item" href="#p${p._i}">
+      <div class="brand">${esc(brandOf(p))}</div>
+      <div class="name">${esc(p.n)}</div>
+      <div class="facts"><span class="tag">${esc(p.c)}</span><span>${fmt(p.l.length)} result${p.l.length === 1 ? '' : 's'}</span>${ld ? `<span>latest ${esc(dateLabel(ld))}</span>` : ''}${p.u.length ? `<span>Barcode ${esc(digits(p.u[0][0]).replace(/^00(?=\d{12})/, ''))}</span>` : ''}</div>
+    </a></li>`;
+  }
+
+  function renderBarcode(code) {
+    const hits = byBarcode(code);
+    if (hits.length === 1) { location.hash = `p${hits[0]._i}`; return; }
+    $('.top').classList.add('compact');
+    if (hits.length > 1) {
+      $('#view').innerHTML = `<a class="back" href="#" data-home>← All products</a>
+        <h2>Barcode ${esc(code)} matches ${hits.length} products</h2><p class="meta">Pick the one on your pack.</p><br>
+        <ul class="list">${hits.map(card).join('')}</ul>`;
+      return;
+    }
+    $('#view').innerHTML = `<a class="back" href="#" data-home>← All products</a>
+      <div class="empty"><h2>We can't match barcode ${esc(code)} yet</h2>
+      <p>Only about 1 in 6 products has a matched barcode so far. Try searching by brand or product name instead. If it's a baby food sold in California, the QR code on its pack also leads to the maker's own results.</p></div>`;
+  }
+
+  function renderProduct(p, lotIdx = 0) {
+    $('.top').classList.add('compact');
+    const lot = p.l[lotIdx];
+    const codes = p.u.map(([u, c]) => `<span>Barcode ${esc(digits(u).replace(/^00(?=\d{12})/, ''))}${c === 'medium' ? ' (likely match)' : ''}</span>`).join('');
+    const opts = p.l.map((l, i) => `<option value="${i}"${i === lotIdx ? ' selected' : ''}>${esc(lotLabel(l, i))}</option>`).join('');
+    const hasDates = p.l.some((l) => l[1]);
+
+    const tiles = METALS.map((m, i) => {
+      const v = val(lot, i);
+      let main;
+      if (v === 'nd') main = `<div class="val na">Not detected</div>`;
+      else if (v == null) main = `<div class="val na">Not published</div>`;
+      else main = `<div class="val">${ppb(v)}<small>ppb</small></div>`;
+      let ref = '';
+      if (m.key === 'lead' && p.pb && typeof v === 'number') {
+        const pct = Math.round((v / p.pb) * 100);
+        ref = `<div class="meter" aria-hidden="true"><span style="width:${Math.min(pct, 100)}%"></span></div>
+          <p class="ref">${pct}% of FDA's ${p.pb} ppb action level for this kind of food</p>`;
+      } else if (m.key === 'lead' && p.pb) ref = `<p class="ref">FDA action level for this kind of food: ${p.pb} ppb</p>`;
+      else if (m.key === 'lead') ref = `<p class="ref">No FDA lead level covers ${esc(p.c.toLowerCase())}s yet</p>`;
+      else if (m.key === 'arsenic') ref = `<p class="ref">Total arsenic. FDA's limit is for inorganic arsenic in rice cereal, so it isn't comparable</p>`;
+      else ref = `<p class="ref">No FDA action level for baby food</p>`;
+      return `<div class="metal"><div class="label">${m.label}</div>${main}${ref}</div>`;
+    }).join('');
+
+    $('#view').innerHTML = `<a class="back" href="#" data-home>← All products</a>
+      <div class="phead"><div class="brand">${esc(brandOf(p))} · ${esc(p.c)}</div><h2>${esc(p.n)}</h2>
+        <div class="codes">${codes || '<span>No barcode matched yet</span>'}</div></div>
+      <div class="pick"><label for="lot">${hasDates ? 'Find your pack by the date or lot code printed on it' : 'Pick a batch result'}</label>
+        <div class="row"><select id="lot">${opts}</select></div>
+        <p class="hint">${fmt(p.l.length)} published result${p.l.length === 1 ? '' : 's'}, newest first.${hasDates ? ' Dates appear to be best-by dates.' : ''}</p></div>
+      <div class="metals">${tiles}</div>
+      <section class="hist"><h3>Across all ${fmt(p.l.length)} results for this product</h3>
+        <p>Each dot is one published batch result. The orange dot is the one you picked${p.pb ? '; the dashed line is the FDA lead action level' : ''}.</p>
+        <div id="strips">${METALS.map((m) => `<div class="strip" data-m="${m.key}"><div class="nm"></div><svg role="img"></svg></div>`).join('')}</div>
+        <ul class="notes">
+          <li>These are the maker's own numbers, published under California law. SafePlate hasn't verified them.</li>
+          <li>"Not published" can mean the metal wasn't detected or the maker left it out. We can't tell which.</li>
+          <li>Comparing brands or products isn't the point here: results vary batch to batch, so look at the range.</li>
+        </ul></section>`;
+    $('#lot').addEventListener('change', (e) => renderProduct(p, +e.target.value));
+    drawStrips(p, lotIdx);
+    window.scrollTo({ top: 0 });
+  }
+
+  function drawStrips(p, sel) {
+    document.querySelectorAll('.strip').forEach((row) => {
+      const mi = METALS.findIndex((m) => m.key === row.dataset.m);
+      const m = METALS[mi];
+      const vals = p.l.map((l) => val(l, mi));
+      const nums = vals.filter((v) => typeof v === 'number');
+      const med = median(nums);
+      row.querySelector('.nm').innerHTML = `${m.label}<small>${nums.length ? `median ${ppb(med)} · range ${ppb(Math.min(...nums))}–${ppb(Math.max(...nums))} ppb` : 'no values published'}</small>`;
+      const svg = row.querySelector('svg');
+      const W = svg.clientWidth || 300, H = 44, pad = 8;
+      const lim = m.key === 'lead' && p.pb ? p.pb : null;
+      const max = Math.max(...nums, lim || 0, 1) * 1.08;
+      const x = (v) => pad + (v / max) * (W - pad * 2);
+      let s = `<line class="axis" x1="${pad}" x2="${W - pad}" y1="22" y2="22"/>`;
+      const nearEnd = lim && x(lim) > W - 120;
+      if (lim) s += `<line class="lim" x1="${x(lim)}" x2="${x(lim)}" y1="10" y2="32"/><text x="${x(lim) + (nearEnd ? -4 : 4)}" y="8" text-anchor="${nearEnd ? 'end' : 'start'}">FDA level ${lim} ppb</text>`;
+      s += `<text x="${pad}" y="44">0</text>${nearEnd ? '' : `<text x="${W - pad}" y="44" text-anchor="end">${ppb(max / 1.08)} ppb</text>`}`;
+      vals.forEach((v, i) => { if (typeof v === 'number' && i !== sel) s += `<circle class="dot" cx="${x(v).toFixed(1)}" cy="22" r="5"/>`; });
+      const sv = vals[sel];
+      if (typeof sv === 'number') s += `<circle class="sel" cx="${x(sv).toFixed(1)}" cy="22" r="8"/>`;
+      svg.innerHTML = s;
+      svg.setAttribute('aria-label', `${m.label}: ${nums.length} results${nums.length ? `, median ${ppb(med)} ppb` : ''}`);
+    });
+  }
+
+  // ---------- routing ----------
+  function route() {
+    const m = /^#p(\d+)$/.exec(location.hash);
+    const p = m && D.products[+m[1]];
+    if (p) renderProduct(p);
+    else renderHome();
+  }
+
+  // ---------- barcode photo ----------
+  let zxingLoading = null;
+  function loadZxing() {
+    if (window.ZXing) return Promise.resolve(window.ZXing);
+    return (zxingLoading ||= new Promise((ok, fail) => {
+      const s = document.createElement('script');
+      s.src = ZXING_URL; s.onload = () => ok(window.ZXing); s.onerror = () => fail(new Error('scanner failed to load'));
+      document.head.appendChild(s);
+    }));
+  }
+  async function decodePhoto(file) {
+    const url = URL.createObjectURL(file);
+    try {
+      if ('BarcodeDetector' in window) {
+        try {
+          const bmp = await createImageBitmap(file);
+          const found = await new window.BarcodeDetector({ formats: ['upc_a', 'upc_e', 'ean_13', 'ean_8'] }).detect(bmp);
+          if (found[0]) return found[0].rawValue;
+        } catch (e) { /* fall through to ZXing */ }
+      }
+      const Z = await loadZxing();
+      const hints = new Map([[Z.DecodeHintType.POSSIBLE_FORMATS, [Z.BarcodeFormat.UPC_A, Z.BarcodeFormat.UPC_E, Z.BarcodeFormat.EAN_13, Z.BarcodeFormat.EAN_8]], [Z.DecodeHintType.TRY_HARDER, true]]);
+      const r = await new Z.BrowserMultiFormatReader(hints).decodeFromImageUrl(url);
+      return r.getText();
+    } finally { URL.revokeObjectURL(url); }
+  }
+  function scanMsg(t) { const el = $('#scan-msg'); el.textContent = t; el.hidden = !t; }
+
+  // ---------- events ----------
+  $('#search').addEventListener('submit', (e) => { e.preventDefault(); $('#q').blur(); if (location.hash) location.hash = ''; else renderHome(); });
+  $('#q').addEventListener('input', () => { state.shown = PAGE; if (!D) return; if (location.hash) history.replaceState(null, '', location.pathname + location.search); renderHome(); });
+  $('#photo').addEventListener('change', async (e) => {
+    const f = e.target.files[0];
+    e.target.value = '';
+    if (!f || !D) return;
+    scanMsg('Reading the barcode…');
+    try {
+      const code = await decodePhoto(f);
+      scanMsg('');
+      $('#q').value = code;
+      if (location.hash) history.replaceState(null, '', location.pathname + location.search);
+      renderHome();
+    } catch (err) {
+      scanMsg("Couldn't read a barcode in that photo. Try again closer up, with the barcode flat and in focus, or type the numbers under it.");
+    }
   });
-
-  $('#manual-form').addEventListener('submit', (e) => {
-    e.preventDefault();
-    lookup($('#barcode-input').value);
+  $('#view').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-brand]'), c = e.target.closest('[data-cat]');
+    if (e.target.closest('[data-home]')) { e.preventDefault(); $('#q').value = ''; location.hash = ''; if (!location.hash) renderHome(); return; }
+    if (b) { const i = +b.dataset.brand; state.brand = state.brand === i ? null : i; state.shown = PAGE; renderHome(); }
+    else if (c) { state.cat = state.cat === c.dataset.cat ? null : c.dataset.cat; state.shown = PAGE; renderHome(); }
+    else if (e.target.id === 'more') { state.shown += PAGE; renderHome(); }
   });
+  addEventListener('hashchange', route);
+  const reflow = new ResizeObserver(() => { const s = $('#lot'); if (s && D) { const m = /^#p(\d+)$/.exec(location.hash); if (m) drawStrips(D.products[+m[1]], +s.value); } });
+  reflow.observe(document.body);
 
-  $('#start-camera').addEventListener('click', startCamera);
-  $('#stop-camera').addEventListener('click', stopCamera);
-
-  const fromUrl = new URLSearchParams(location.search).get('barcode');
-  if (fromUrl) lookup(fromUrl);
+  // ---------- boot ----------
+  fetch('data/products.json').then((r) => r.json()).then((data) => {
+    D = data;
+    D._lots = 0;
+    D.products.forEach((p, i) => { p._i = i; p._hay = `${D.brands[p.b]} ${p.n} ${p.c} ${p.u.map((u) => u[0]).join(' ')}`.toLowerCase(); D._lots += p.l.length; });
+    const withCode = D.products.filter((p) => p.u.some((u) => u[1] === 'high') && p.l.length >= 9);
+    const seen = new Set();
+    D._examples = withCode.filter((p) => !seen.has(p.b) && seen.add(p.b)).slice(0, 3);
+    route();
+  }).catch(() => { $('#view').innerHTML = '<div class="empty"><h2>Couldn\'t load the product data</h2><p>Reload the page to try again.</p></div>'; });
 }
-
-function lookup(raw) {
-  const code = normalizeBarcode(raw);
-  const out = $('#result');
-  if (!code) {
-    out.innerHTML = `<div class="card empty"><p>That doesn't look like a barcode. Barcodes are 8 to 14 digits.</p></div>`;
-    return;
-  }
-  $('#barcode-input').value = code;
-  const product = findProduct(products, code);
-  out.innerHTML = product ? renderProduct(product) : renderNotFound(code);
-  out.scrollIntoView({ behavior: 'smooth', block: 'start' });
-}
-
-function renderNotFound(code) {
-  return `<div class="card empty">
-    <h2>We don't have this product yet</h2>
-    <p class="meta">Barcode ${esc(code)}</p>
-    <p>SafePlate covers baby foods whose makers publish heavy-metal test results under California AB 899.
-      If this is a baby food, its maker's results may be reachable through the QR code on the package.</p>
-  </div>`;
-}
-
-function renderProduct(p) {
-  return `<article class="card">
-    <h2>${esc(p.name)}</h2>
-    <p class="meta">${esc(p.brand)} · ${esc(p.ageBand)} · Barcode ${esc(p.barcode)}</p>
-    ${renderMetals(p)}
-    ${renderNutrition(p)}
-    ${renderSafety(p)}
-  </article>`;
-}
-
-function renderMetals(p) {
-  const test = latestTest(p);
-  if (!test) {
-    return `<h3>Heavy-metal test results</h3>
-      <p>No published test results on file for this product.${p.disclosureUrl ? '' : ' We found no AB 899 disclosure page for it.'}
-      Missing results are not the same as "nothing found".</p>`;
-  }
-  const age = daysSince(test.testedOn);
-  const rows = METALS.map(({ key, label }) => {
-    const d = describeResult(key, test.results[key], p.category);
-    const refLine = d.ref
-      ? `<div class="ref">FDA action level for this food type: ${d.ref.value} ppb${d.pctOfRef != null ? ` · this lot: ${d.pctOfRef}% of it` : ''} (<a href="${esc(d.ref.url)}" target="_blank" rel="noopener">${esc(d.ref.source)}</a>)</div>`
-      : `<div class="ref">No FDA action level for this metal in this food type.</div>`;
-    const bar = d.pctOfRef != null
-      ? `<div class="bar" aria-hidden="true"><span style="width:${Math.min(d.pctOfRef, 100)}%"></span></div>`
-      : '';
-    return `<tr><td>${esc(label)}</td><td>${esc(d.text)}${bar}${refLine}</td></tr>`;
-  }).join('');
-
-  const older = p.metalTests.length > 1
-    ? `<p class="note">${p.metalTests.length - 1} earlier lot${p.metalTests.length > 2 ? 's' : ''} on file.</p>`
-    : '';
-
-  return `<h3>Heavy-metal test results</h3>
-    <p class="meta">Lot ${esc(test.lot)} · tested ${esc(test.testedOn)} (${age} days ago)</p>
-    <table>
-      <thead><tr><th>Metal</th><th>Result (parts per billion)</th></tr></thead>
-      <tbody>${rows}</tbody>
-    </table>
-    ${older}
-    <p class="note">These are the maker's results for one tested lot, not your exact jar or pouch.
-      FDA action levels are legal enforcement limits, not health thresholds.
-      ${p.disclosureUrl ? `<a href="${esc(p.disclosureUrl)}" target="_blank" rel="noopener">See the maker's disclosure</a>.` : ''}</p>`;
-}
-
-function renderNutrition(p) {
-  const n = p.nutrition;
-  if (!n) return '';
-  const items = [
-    ['Serving size', n.servingSize],
-    ['Calories', n.calories],
-    ['Total sugars', n.sugarsG != null ? `${n.sugarsG} g` : null],
-    ['Added sugars', n.addedSugarsG != null ? `${n.addedSugarsG} g` : null],
-    ['Sodium', n.sodiumMg != null ? `${n.sodiumMg} mg` : null],
-    ['Protein', n.proteinG != null ? `${n.proteinG} g` : null],
-    ['Fiber', n.fiberG != null ? `${n.fiberG} g` : null],
-    ['Iron', n.ironMg != null ? `${n.ironMg} mg` : null],
-  ].filter(([, v]) => v != null);
-  const addedSugarNote = n.addedSugarsG > 0
-    ? `<p class="note">Contains added sugar. US dietary guidelines advise no added sugars for children under 2.</p>`
-    : '';
-  return `<h3>Nutrition (per serving)</h3>
-    <dl class="nutrition">${items.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
-    ${addedSugarNote}`;
-}
-
-function renderSafety(p) {
-  const allergens = p.allergens?.length
-    ? `Contains: ${p.allergens.map(esc).join(', ')}.`
-    : 'No major allergens listed.';
-  return `<h3>Safety notes</h3>
-    <p>${allergens}</p>
-    ${p.choking ? `<p>${esc(p.choking)}</p>` : ''}`;
-}
-
-// ---- Camera scanning (BarcodeDetector: Chrome/Edge on Android, some desktops; not iOS Safari) ----
-let stream = null;
-let scanning = false;
-
-async function startCamera() {
-  const note = $('#camera-note');
-  if (!('BarcodeDetector' in window)) {
-    note.textContent = "This browser can't read barcodes from the camera yet. Type the number under the barcode instead.";
-    note.hidden = false;
-    return;
-  }
-  try {
-    const detector = new window.BarcodeDetector({ formats: ['upc_a', 'upc_e', 'ean_13', 'ean_8'] });
-    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
-    const video = $('#camera');
-    video.srcObject = stream;
-    await video.play();
-    $('#camera-wrap').hidden = false;
-    $('#start-camera').hidden = true;
-    note.hidden = true;
-    scanning = true;
-    const tick = async () => {
-      if (!scanning) return;
-      try {
-        const codes = await detector.detect(video);
-        if (codes.length) {
-          stopCamera();
-          lookup(codes[0].rawValue);
-          return;
-        }
-      } catch { /* frame not ready */ }
-      setTimeout(tick, 250);
-    };
-    tick();
-  } catch (err) {
-    note.textContent = `Couldn't open the camera (${err.message}). Type the barcode number instead.`;
-    note.hidden = false;
-    stopCamera();
-  }
-}
-
-function stopCamera() {
-  scanning = false;
-  stream?.getTracks().forEach((t) => t.stop());
-  stream = null;
-  $('#camera-wrap').hidden = true;
-  $('#start-camera').hidden = false;
-}
-
-init();
