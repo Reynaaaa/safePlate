@@ -34,8 +34,13 @@ names = {}
 for b, p, cat, lot, ld, m, v, nd in rows:
     if m not in METALS:
         continue
-    k = (b, clean(p).lower())
-    names.setdefault(k, (clean(p), p))
+    nm = clean(p)
+    mm = re.match(r"^([A-Z]*\d{3,}(?:-\d)?)[- ]+(.+)$", nm)
+    if mm:  # some brands put the batch code in front of the product name
+        nm = mm.group(2).strip()
+        lot = lot or mm.group(1)
+    k = (b, re.sub(r"\b(and|pack)\b|[^a-z0-9]+", " ", nm.lower()).split().__str__())
+    names.setdefault(k, (nm, p))
     pr = prods.setdefault(k, {"cat": cat, "lots": collections.OrderedDict(), "raw": set()})
     pr["raw"].add(p)
     key = (lot or "", ld or "")

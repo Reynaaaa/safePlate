@@ -1,11 +1,24 @@
 // SafePlate baby food lookup prototype. Plain script, no build step.
 // Data: data/products.json, built by build_data.py from the cleaned AB 899 database.
 {
+  const FDA = 'https://www.fda.gov/food/environmental-contaminants-food/';
   const METALS = [
-    { key: 'lead', label: 'Lead' },
-    { key: 'arsenic', label: 'Arsenic', sub: 'total' },
-    { key: 'cadmium', label: 'Cadmium' },
-    { key: 'mercury', label: 'Mercury' },
+    { key: 'lead', label: 'Lead', short: 'The biggest concern for young children.',
+      what: 'A metal found naturally in soil and water, and left behind by old paint, gasoline and industry. Crops take up small amounts as they grow.',
+      harm: "There's no known safe level for children. Over time, even low amounts can affect brain development, learning, attention and IQ.",
+      url: FDA + 'lead-food-and-foodwares' },
+    { key: 'arsenic', label: 'Arsenic', short: 'Highest in rice-based foods.',
+      what: 'An element in soil and groundwater. Rice soaks up more of it than most crops. These numbers are total arsenic, which also counts less harmful forms.',
+      harm: 'Long-term exposure is linked to effects on brain development, and to cancer, heart and skin problems later in life.',
+      url: FDA + 'arsenic-food' },
+    { key: 'cadmium', label: 'Cadmium', short: 'Common in leafy greens, root vegetables and grains.',
+      what: 'A metal in soil, partly from fertilizers and industry. Leafy greens, root vegetables, grains and cocoa pick up the most.',
+      harm: 'It builds up in the body over many years and can harm the kidneys and bones.',
+      url: FDA + 'cadmium-food-and-foodwares' },
+    { key: 'mercury', label: 'Mercury', short: 'Usually very low in baby food.',
+      what: 'A metal that builds up mainly in fish. FDA says mercury is not a concern in processed baby foods it has tested.',
+      harm: 'In larger amounts it can harm the developing brain and nervous system.',
+      url: FDA + 'mercury-food' },
   ];
   const ZXING_URL = 'https://unpkg.com/@zxing/library@0.21.3/umd/index.min.js';
   const PAGE = 48;
@@ -33,10 +46,10 @@
   function lotLabel(lot, i) {
     const [code, iso] = lot;
     const monthOnly = /^[A-Za-z]+\d{4}$/.test(code);
-    if (iso && monthOnly) return `${dateLabel(iso, true)} results`;
-    if (iso) return `${dateLabel(iso)}${code && code !== iso ? ` · lot ${code}` : ''}`;
-    if (code) return `Lot ${code}`;
-    return `Result ${i + 1} (no lot published)`;
+    if (iso && monthOnly) return `${dateLabel(iso, true)} test`;
+    if (iso) return `${dateLabel(iso)} (code ${code})`;
+    if (code) return `Batch code ${code}`;
+    return `Test ${i + 1} (no date or code published)`;
   }
   function latestDate(p) {
     const l = p.l.find((x) => x[1]);
@@ -70,7 +83,7 @@
     $('.top').classList.remove('compact');
     const q = $('#q').value.trim();
     if (/^\d{8,14}$/.test(q.replace(/\s/g, ''))) return renderBarcode(q.replace(/\s/g, ''));
-    const res = search(q);
+    const res = search(q).sort((a, b) => b.l.length - a.l.length);
     const filtering = q || state.brand != null || state.cat;
     const totalLots = D._lots;
     const brandCounts = D.brands.map((b, i) => [i, D.products.filter((p) => p.b === i).length]).sort((a, b) => b[1] - a[1]);
@@ -78,18 +91,23 @@
 
     let html = '';
     if (!filtering) {
-      html += `<div class="stats">
+      html += `<ol class="how">
+        <li><b>Find your product</b>Search its name or brand, or scan the barcode.</li>
+        <li><b>Match the date on your pack</b>Food is made in batches, and each batch has its own date or code printed on the pack.</li>
+        <li><b>See what the lab found</b>California requires baby food makers to test every batch for four metals and publish the results.</li>
+      </ol>
+      <div class="stats">
         <div><b>${fmt(D.products.length)}</b>products</div>
         <div><b>${D.brands.length}</b>brands</div>
-        <div><b>${fmt(totalLots)}</b>batch results</div>
-        <div><b>${fmt(D.products.filter((p) => p.u.length).length)}</b>with a barcode so far</div>
+        <div><b>${fmt(totalLots)}</b>published lab tests</div>
       </div>
       <div class="section"><h3>Try a product with a barcode</h3><p>Scan or type one of these barcodes, or tap to open it.</p>
         <ul class="list">${D._examples.map(card).join('')}</ul></div>`;
     }
+    if (!filtering) html += metalGuide();
     html += `<div class="section"><h3>Brands</h3>
       <div class="chips">${brandCounts.map(([i, n]) => `<button type="button" class="chip" data-brand="${i}" aria-pressed="${state.brand === i}">${esc(D.brands[i])}<small>${n}</small></button>`).join('')}</div></div>`;
-    html += `<div class="filters"><span class="count">${filtering ? `${fmt(res.length)} matching product${res.length === 1 ? '' : 's'}` : 'All products'}</span>
+    html += `<div class="filters"><span class="count">${filtering ? `${fmt(res.length)} matching product${res.length === 1 ? '' : 's'}` : 'All products, most tested first'}</span>
       ${cats.map(([c, n]) => `<button type="button" class="chip" data-cat="${esc(c)}" aria-pressed="${state.cat === c}">${esc(c)}<small>${n}</small></button>`).join('')}</div>`;
     if (!res.length) {
       html += `<div class="empty"><h2>No products match</h2><p>Try a shorter search, such as one ingredient or the brand name.</p></div>`;
@@ -100,12 +118,19 @@
     $('#view').innerHTML = html;
   }
 
+  function metalGuide() {
+    return `<div class="section"><h3>What the tests look for</h3>
+      <p>All four metals occur naturally in soil and water, so tiny amounts end up in many foods, organic and homemade included. They can't be avoided completely. Babies are more sensitive because their brains and bodies are still developing and they eat a lot for their size, so FDA's goal is to keep levels as low as possible.</p>
+      <div class="guide">${METALS.map((m) => `<div><h4>${m.label}</h4><p>${esc(m.harm)}</p><a href="${m.url}">FDA: ${m.label.toLowerCase()} in food</a></div>`).join('')}</div>
+      <p class="small">A varied diet, and enough iron, zinc and calcium, also help limit how much the body absorbs (FDA).</p></div>`;
+  }
+
   function card(p) {
     const ld = latestDate(p);
     return `<li><a class="item" href="#p${p._i}">
       <div class="brand">${esc(brandOf(p))}</div>
       <div class="name">${esc(p.n)}</div>
-      <div class="facts"><span class="tag">${esc(p.c)}</span><span>${fmt(p.l.length)} result${p.l.length === 1 ? '' : 's'}</span>${ld ? `<span>latest ${esc(dateLabel(ld))}</span>` : ''}${p.u.length ? `<span>Barcode ${esc(digits(p.u[0][0]).replace(/^00(?=\d{12})/, ''))}</span>` : ''}</div>
+      <div class="facts"><span class="tag">${esc(p.c)}</span><span>${fmt(p.l.length)} lab test${p.l.length === 1 ? '' : 's'}</span>${ld ? `<span>latest ${esc(dateLabel(ld))}</span>` : ''}${p.u.length ? `<span>Barcode ${esc(digits(p.u[0][0]).replace(/^00(?=\d{12})/, ''))}</span>` : ''}</div>
     </a></li>`;
   }
 
@@ -124,48 +149,67 @@
       <p>Only about 1 in 6 products has a matched barcode so far. Try searching by brand or product name instead. If it's a baby food sold in California, the QR code on its pack also leads to the maker's own results.</p></div>`;
   }
 
+  function summary(p, lot) {
+    const leads = p.l.map((l) => val(l, 0)).filter((v) => typeof v === 'number');
+    const v = val(lot, 0);
+    let first;
+    if (typeof v !== 'number') first = `This test didn't report a lead number.`;
+    else if (p.pb) first = `Lead in this batch was <b>${ppb(v)} ppb</b>, ${Math.round((v / p.pb) * 100)}% of FDA's limit for this kind of food.`;
+    else first = `Lead in this batch was <b>${ppb(v)} ppb</b>. FDA hasn't set a lead limit for ${esc(p.c.toLowerCase())}s.`;
+    let second = '';
+    if (p.pb && leads.length > 1) {
+      const over = leads.filter((x) => x > p.pb).length;
+      second = over ? ` In <b>${over} of ${leads.length}</b> published tests, lead was above that limit.` : ` In all ${leads.length} published tests, lead stayed under that limit.`;
+    }
+    return `<p class="summary">${first}${second}</p>`;
+  }
+
   function renderProduct(p, lotIdx = 0) {
     $('.top').classList.add('compact');
     const lot = p.l[lotIdx];
     const codes = p.u.map(([u, c]) => `<span>Barcode ${esc(digits(u).replace(/^00(?=\d{12})/, ''))}${c === 'medium' ? ' (likely match)' : ''}</span>`).join('');
     const opts = p.l.map((l, i) => `<option value="${i}"${i === lotIdx ? ' selected' : ''}>${esc(lotLabel(l, i))}</option>`).join('');
     const hasDates = p.l.some((l) => l[1]);
+    const many = p.l.length > 1;
 
     const tiles = METALS.map((m, i) => {
       const v = val(lot, i);
       let main;
       if (v === 'nd') main = `<div class="val na">Not detected</div>`;
-      else if (v == null) main = `<div class="val na">Not published</div>`;
+      else if (v == null) main = `<div class="val na">Not reported</div>`;
       else main = `<div class="val">${ppb(v)}<small>ppb</small></div>`;
       let ref = '';
       if (m.key === 'lead' && p.pb && typeof v === 'number') {
         const pct = Math.round((v / p.pb) * 100);
         ref = `<div class="meter" aria-hidden="true"><span style="width:${Math.min(pct, 100)}%"></span></div>
-          <p class="ref">${pct}% of FDA's ${p.pb} ppb action level for this kind of food</p>`;
-      } else if (m.key === 'lead' && p.pb) ref = `<p class="ref">FDA action level for this kind of food: ${p.pb} ppb</p>`;
-      else if (m.key === 'lead') ref = `<p class="ref">No FDA lead level covers ${esc(p.c.toLowerCase())}s yet</p>`;
-      else if (m.key === 'arsenic') ref = `<p class="ref">Total arsenic. FDA's limit is for inorganic arsenic in rice cereal, so it isn't comparable</p>`;
-      else ref = `<p class="ref">No FDA action level for baby food</p>`;
-      return `<div class="metal"><div class="label">${m.label}</div>${main}${ref}</div>`;
+          <p class="ref">${pct}% of FDA's limit (${p.pb} ppb) for this kind of food</p>`;
+      } else if (m.key === 'lead' && p.pb) ref = `<p class="ref">FDA's limit for this kind of food: ${p.pb} ppb</p>`;
+      else if (m.key === 'lead') ref = `<p class="ref">FDA hasn't set a lead limit for ${esc(p.c.toLowerCase())}s yet</p>`;
+      else if (m.key === 'arsenic') ref = `<p class="ref">No FDA limit that applies here (FDA's only one is for rice cereal)</p>`;
+      else ref = `<p class="ref">FDA hasn't set a limit for baby food</p>`;
+      return `<div class="metal"><div class="label">${m.label}</div>${main}${ref}
+        <details><summary>What is ${m.label.toLowerCase()}?</summary><p>${esc(m.what)}</p><p><b>Why it matters:</b> ${esc(m.harm)}</p><a href="${m.url}">More from FDA</a></details></div>`;
     }).join('');
 
     $('#view').innerHTML = `<a class="back" href="#" data-home>← All products</a>
       <div class="phead"><div class="brand">${esc(brandOf(p))} · ${esc(p.c)}</div><h2>${esc(p.n)}</h2>
         <div class="codes">${codes || '<span>No barcode matched yet</span>'}</div></div>
-      <div class="pick"><label for="lot">${hasDates ? 'Find your pack by the date or lot code printed on it' : 'Pick a batch result'}</label>
-        <div class="row"><select id="lot">${opts}</select></div>
-        <p class="hint">${fmt(p.l.length)} published result${p.l.length === 1 ? '' : 's'}, newest first.${hasDates ? ' Dates appear to be best-by dates.' : ''}</p></div>
+      ${many ? `<div class="pick"><label for="lot">Which pack do you have?</label>
+        <p class="hint">Food is made in batches, and the maker tests each one. ${hasDates ? 'Pick the date printed on your pack (usually the best-by date)' : 'Pick the batch code printed on your pack'}. Not sure? The newest is selected.</p>
+        <div class="row"><select id="lot">${opts}</select></div></div>` : `<p class="hint">The maker has published one lab test for this product: ${esc(lotLabel(lot, 0))}.</p>`}
+      ${summary(p, lot)}
       <div class="metals">${tiles}</div>
-      <section class="hist"><h3>Across all ${fmt(p.l.length)} results for this product</h3>
-        <p>Each dot is one published batch result. The orange dot is the one you picked${p.pb ? '; the dashed line is the FDA lead action level' : ''}.</p>
-        <div id="strips">${METALS.map((m) => `<div class="strip" data-m="${m.key}"><div class="nm"></div><svg role="img"></svg></div>`).join('')}</div>
-        <ul class="notes">
-          <li>These are the maker's own numbers, published under California law. SafePlate hasn't verified them.</li>
-          <li>"Not published" can mean the metal wasn't detected or the maker left it out. We can't tell which.</li>
-          <li>Comparing brands or products isn't the point here: results vary batch to batch, so look at the range.</li>
-        </ul></section>`;
-    $('#lot').addEventListener('change', (e) => renderProduct(p, +e.target.value));
-    drawStrips(p, lotIdx);
+      <p class="small">ppb means parts per billion: micrograms of metal in each kilogram of food. "Not reported" can mean the metal wasn't found, or the maker didn't publish a number. FDA limits are the levels it enforces, not the line where food becomes harmful.</p>
+      ${many ? `<section class="hist"><h3>How this product has tested over time</h3>
+        <p>Each dot is one lab test of one batch. Your pick is orange${p.pb ? ', and the dashed line is FDA\'s lead limit' : ''}. Numbers vary from batch to batch, so the overall spread tells you more than any single test.</p>
+        <div id="strips">${METALS.map((m) => `<div class="strip" data-m="${m.key}"><div class="nm"></div><svg role="img"></svg></div>`).join('')}</div></section>` : ''}
+      <ul class="notes">
+        <li>These are the maker's own lab results, published under California law. SafePlate hasn't checked them.</li>
+        <li>What matters most is how much and how often over time. One higher batch isn't an emergency.</li>
+        <li>Questions about your child's health or diet? Ask your pediatrician.</li>
+      </ul>`;
+    $('#lot')?.addEventListener('change', (e) => renderProduct(p, +e.target.value));
+    if (many) drawStrips(p, lotIdx);
     window.scrollTo({ top: 0 });
   }
 
@@ -176,7 +220,7 @@
       const vals = p.l.map((l) => val(l, mi));
       const nums = vals.filter((v) => typeof v === 'number');
       const med = median(nums);
-      row.querySelector('.nm').innerHTML = `${m.label}<small>${nums.length ? `median ${ppb(med)} · range ${ppb(Math.min(...nums))}–${ppb(Math.max(...nums))} ppb` : 'no values published'}</small>`;
+      row.querySelector('.nm').innerHTML = `${m.label}<small>${nums.length ? `median ${ppb(med)} · range ${ppb(Math.min(...nums))}–${ppb(Math.max(...nums))} ppb` : 'no numbers reported'}</small>`;
       const svg = row.querySelector('svg');
       const W = svg.clientWidth || 300, H = 44, pad = 8;
       const lim = m.key === 'lead' && p.pb ? p.pb : null;

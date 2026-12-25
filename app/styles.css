@@ -116,3 +116,19 @@ h3{font-size:17px;margin:0 0 8px}
   .metal .val{font-size:30px}
 }
 @media(prefers-reduced-motion:no-preference){html{scroll-behavior:smooth}}
+.how{list-style:none;counter-reset:h;padding:0;margin:0 0 28px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:12px}
+.how li{counter-increment:h;background:var(--soft);border-radius:16px;padding:16px 16px 16px 58px;position:relative;color:var(--mute);font-size:15px}
+.how li::before{content:counter(h);position:absolute;inset-inline-start:16px;top:14px;width:30px;height:30px;border-radius:50%;background:var(--acc);color:#1d0d03;font-weight:800;display:grid;place-items:center}
+.how b{display:block;color:var(--ink);font-size:17px;margin-bottom:2px}
+.guide{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:12px;margin:0 0 10px}
+.guide div{border:1px solid var(--line);border-radius:16px;padding:16px}
+.guide h4{margin:0 0 6px;font-size:17px}
+.guide p{margin:0 0 8px;font-size:15px;color:var(--mute)}
+.guide a{font-size:14px;font-weight:600}
+.small{font-size:14px;color:var(--mute);max-width:60em;margin:0 0 22px}
+.summary{font-size:19px;line-height:1.45;margin:0 0 18px;max-width:40em}
+.pick .hint{margin:0}
+details{font-size:14px;color:var(--mute);border-top:1px solid var(--line);padding-top:8px;margin-top:4px}
+summary{cursor:pointer;font-weight:600;color:var(--ink);min-height:32px;display:flex;align-items:center}
+details p{margin:6px 0}
+details a{font-weight:600;color:var(--ink)}
