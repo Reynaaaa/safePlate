@@ -173,6 +173,17 @@
     return L.sort((a, b) => a.ppb - b.ppb);
   }
   const strictest = (p, key) => limitsFor(p, key)[0] || null;
+  function limitTable(p, key, top) {
+    if (p.c === 'Formula' || p.c === 'Juice') return `<p class="ref">${esc(p.c)} has its own limits, not shown yet.</p>`;
+    const lims = limitsFor(p, key);
+    const kind = esc(p.c.toLowerCase().replace(/([^s])$/, '$1s'));
+    const row = (who, label) => {
+      const x = lims.find((l) => l.who === who);
+      const txt = x ? `${x.ppb} ppb${x.inorganic ? ' (inorganic arsenic)' : ''}` : `no limit for ${kind}`;
+      return `<tr${x && x === top ? ' class="top"' : ''}><td>${label}</td><td>${txt}${x && x === top && lims.length > 1 ? ' · strictest' : ''}</td></tr>`;
+    };
+    return `<table class="lt"><tbody>${row('FDA', 'US (FDA)')}${row('EU', 'EU')}${key === 'mercury' ? row('China', 'China') : ''}</tbody></table>`;
+  }
   function overCount(p) {
     const by = {}; let any = 0;
     p.l.forEach((l) => {
@@ -222,14 +233,13 @@
         const pct = Math.round((v / top.ppb) * 100);
         ref = `<div class="meter" aria-hidden="true"><span style="width:${Math.min(pct, 100)}%"></span></div>`;
         if (top.inorganic) ref += v <= top.ppb
-          ? `<p class="ref">${pct}% of the EU limit for inorganic arsenic (${top.ppb} ppb). This is total arsenic, so the inorganic part is lower still.</p>`
-          : `<p class="ref">Above the EU's ${top.ppb} ppb limit for inorganic arsenic, but this is total arsenic and only part of it is inorganic, so we can't tell if it would pass.</p>`;
-        else ref += `<p class="ref"><b>${pct}%</b> of the strictest limit: ${top.who}, ${top.ppb} ppb</p>`;
-      } else if (top) ref = `<p class="ref">Strictest limit: ${top.who}, ${top.ppb} ppb</p>`;
-      else if (p.c === 'Formula' || p.c === 'Juice') ref = `<p class="ref">${esc(p.c)} has its own limits, not shown yet</p>`;
-      else if (m.key === 'arsenic') ref = `<p class="ref">No FDA or EU limit for this kind of food (FDA's is for rice cereal only)</p>`;
-      else ref = `<p class="ref">No FDA, EU or China limit for this kind of food</p>`;
-      if (lims.length > 1) ref += `<p class="ref also">Also: ${lims.slice(1).map((x) => `${x.who} ${x.ppb} ppb`).join(', ')}</p>`;
+          ? `<p class="verdict">Under the EU limit (${pct}% of it). This number is total arsenic, so the inorganic part is lower still.</p>`
+          : `<p class="verdict">Total arsenic is above the EU's inorganic arsenic limit, but only part of it is inorganic, so we can't tell if it would pass.</p>`;
+        else ref += v <= top.ppb
+          ? `<p class="verdict">Under the ${lims.length > 1 ? `strictest limit (${top.who})` : `${top.who} limit`}: ${pct}% of ${top.ppb} ppb.</p>`
+          : `<p class="verdict">Above the ${lims.length > 1 ? `strictest limit (${top.who})` : `${top.who} limit`}: ${pct}% of ${top.ppb} ppb.</p>`;
+      }
+      ref += limitTable(p, m.key, top);
       return `<div class="metal"><div class="label">${m.label}</div>${main}${ref}
         <details><summary>What is ${m.label.toLowerCase()}?</summary><p>${esc(m.what)}</p><p><b>Why it matters:</b> ${esc(m.harm)}</p><a href="${m.url}">More from FDA</a>${lims.length ? `<p class="lims">Limits: ${lims.map((x) => `<a href="${x.url}">${x.who} ${x.ppb} ppb</a>`).join(' · ')}</p>` : ''}</details></div>`;
     }).join('');
@@ -242,7 +252,7 @@
         <div class="row"><select id="lot">${opts}</select></div></div>` : `<p class="hint">The maker has published one lab test for this product: ${esc(lotLabel(lot, 0))}.</p>`}
       ${summary(p, lot)}
       <div class="metals">${tiles}</div>
-      <p class="small">ppb means parts per billion: micrograms of metal in each kilogram of food. "Not reported" can mean the metal wasn't found, or the maker didn't publish a number. Limits come from FDA (US), the EU and China, whichever is strictest for this kind of food. They're legal limits, not the line where food becomes harmful, and the EU's arsenic limit is for inorganic arsenic only.</p>
+      <p class="small"><b>How to read this:</b> lower is better. A limit is a legal cutoff for what can be sold, not a line between safe and harmful. Being under it means the batch meets that rule, not that it's risk-free; being above it doesn't mean it will cause harm. ppb means parts per billion: micrograms of metal in each kilogram of food. "Not reported" can mean the metal wasn't found, or the maker didn't publish a number. Limits come from FDA (US), the EU and China, whichever is strictest for this kind of food. They're legal limits, not the line where food becomes harmful, and the EU's arsenic limit is for inorganic arsenic only.</p>
       ${many ? `<section class="hist"><h3>How this product has tested over time</h3>
         <p>Each dot is one lab test of one batch. Your pick is orange, and a dashed line marks the strictest limit for that metal. Numbers vary from batch to batch, so the overall spread tells you more than any single test.</p>
         <div id="strips">${METALS.map((m) => `<div class="strip" data-m="${m.key}"><div class="nm"></div><svg role="img"></svg></div>`).join('')}</div></section>` : ''}

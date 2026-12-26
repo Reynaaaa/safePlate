@@ -134,3 +134,8 @@ details p{margin:6px 0}
 details a{font-weight:600;color:var(--ink)}
 .metal .ref.also{font-size:13px}
 .lims{font-size:13px}
+.verdict{margin:2px 0 0;font-size:15px;font-weight:600}
+.lt{border-collapse:collapse;font-size:14px;color:var(--mute);margin-top:4px;width:100%}
+.lt td{padding:4px 0;border-top:1px solid var(--line)}
+.lt td:last-child{text-align:end}
+.lt tr.top td{color:var(--ink);font-weight:600}
