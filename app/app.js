@@ -160,15 +160,20 @@
   function limitsFor(p, key) {
     if (p.c === 'Formula' || p.c === 'Juice') return [];
     const L = [];
+    const cer = CEREALISH.has(p.c), wet = WET.has(p.c);
     if (key === 'lead') {
       if (p.pb) L.push({ who: 'FDA', ppb: p.pb, url: FDA_LEAD_URL });
       L.push({ who: 'EU', ppb: 20, url: EU_URL });
+      L.push({ who: 'China', ppb: 200, url: CN_URL });
     } else if (key === 'arsenic') {
-      if (!CEREALISH.has(p.c)) L.push({ who: 'EU', ppb: 20, url: EU_URL, inorganic: true });
+      if (!cer) L.push({ who: 'EU', ppb: 20, url: EU_URL, inorganic: true });
+      if (cer) L.push({ who: 'China', ppb: 200, url: CN_URL, inorganic: true });
+      else if (wet) L.push({ who: 'China', ppb: 100, url: CN_URL, inorganic: true });
     } else if (key === 'cadmium') {
       L.push({ who: 'EU', ppb: 40, url: EU_URL });
+      if (cer) L.push({ who: 'China', ppb: 60, url: CN_URL });
     } else if (key === 'mercury') {
-      if (WET.has(p.c)) L.push({ who: 'China', ppb: 20, url: CN_URL });
+      if (wet) L.push({ who: 'China', ppb: 20, url: CN_URL });
     }
     return L.sort((a, b) => a.ppb - b.ppb);
   }
@@ -182,9 +187,10 @@
     return { median: median(a), n: a.length, below: Math.round((lo / a.length) * 100) };
   }
   function typicalLine(p, mi, v) {
-    const t = typical(p, mi, v);
-    if (!t || typeof v !== 'number') return '';
+    const t = typical(p, mi, typeof v === 'number' ? v : 0);
     const kind = esc(p.c.toLowerCase().replace(/([^s])$/, '$1s'));
+    if (!t) return `<p class="typ">Too few published tests of ${kind} to show a typical level.</p>`;
+    if (typeof v !== 'number') return `<p class="typ">Typical for ${kind}: ${ppb(t.median)} ppb (middle of ${fmt(t.n)} tests).</p>`;
     const where = t.below >= 50 ? `higher than ${t.below}%` : `lower than ${100 - t.below}%`;
     return `<p class="typ">Typical for ${kind}: ${ppb(t.median)} ppb (middle of ${fmt(t.n)} tests). This batch is ${where} of them.</p>`;
   }
@@ -198,7 +204,7 @@
       const txt = x ? `${x.ppb} ppb${x.inorganic ? ' (inorganic arsenic)' : ''}` : `no limit for ${kind}`;
       return `<tr${x && x === top ? ' class="top"' : ''}><td>${label}</td><td>${txt}${x && x === top && lims.length > 1 ? ' · strictest' : ''}</td></tr>`;
     };
-    return `<table class="lt"><tbody>${row('FDA', 'US (FDA)')}${row('EU', 'EU')}${key === 'mercury' ? row('China', 'China') : ''}</tbody></table>`;
+    return `<table class="lt"><tbody>${row('FDA', 'US (FDA)')}${row('EU', 'EU')}${row('China', 'China')}</tbody></table>`;
   }
   function overCount(p) {
     const by = {}; let any = 0;
@@ -249,8 +255,8 @@
         const pct = Math.round((v / top.ppb) * 100);
         ref = `<div class="meter" aria-hidden="true"><span style="width:${Math.min(pct, 100)}%"></span></div>`;
         if (top.inorganic) ref += v <= top.ppb
-          ? `<p class="verdict">Under the EU limit (${pct}% of it). This number is total arsenic, so the inorganic part is lower still.</p>`
-          : `<p class="verdict">Total arsenic is above the EU's inorganic arsenic limit, but only part of it is inorganic, so we can't tell if it would pass.</p>`;
+          ? `<p class="verdict">Under the ${top.who} limit for inorganic arsenic: ${pct}% of ${top.ppb} ppb. This number is total arsenic, so the inorganic part is lower still.</p>`
+          : `<p class="verdict">Total arsenic is above the ${top.who} limit for inorganic arsenic (${top.ppb} ppb), but only part of it is inorganic, so we can't tell if it would pass.</p>`;
         else ref += v <= top.ppb
           ? `<p class="verdict">Under the ${lims.length > 1 ? `strictest limit (${top.who})` : `${top.who} limit`}: ${pct}% of ${top.ppb} ppb.</p>`
           : `<p class="verdict">Above the ${lims.length > 1 ? `strictest limit (${top.who})` : `${top.who} limit`}: ${pct}% of ${top.ppb} ppb.</p>`;
