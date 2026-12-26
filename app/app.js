@@ -256,13 +256,13 @@
     while (lo < hi) { const mid = (lo + hi) >> 1; if (a[mid] < v) lo = mid + 1; else hi = mid; }
     return { median: median(a), n: a.length, below: Math.round((lo / a.length) * 100) };
   }
-  function typicalLine(p, mi, v) {
+  function typicalLine(p, mi, v, isTyp) {
     const t = typical(p, mi, typeof v === 'number' ? v : 0);
     const kind = esc(p.c.toLowerCase().replace(/([^s])$/, '$1s'));
     if (!t) return `<p class="typ">Too few published tests of ${kind} to show a typical level.</p>`;
     if (typeof v !== 'number') return `<p class="typ">Typical for ${kind}: ${ppb(t.median)} ppb (middle of ${fmt(t.n)} tests).</p>`;
     const where = t.below >= 50 ? `higher than ${t.below}%` : `lower than ${100 - t.below}%`;
-    return `<p class="typ">Typical for ${kind}: ${ppb(t.median)} ppb (middle of ${fmt(t.n)} tests). This batch is ${where} of them.</p>`;
+    return `<p class="typ">Typical for ${kind}: ${ppb(t.median)} ppb (middle of ${fmt(t.n)} tests). ${isTyp ? 'This product\'s typical batch' : 'This batch'} is ${where} of them.</p>`;
   }
 
   function limitTable(p, key, top) {
@@ -289,12 +289,13 @@
     return { any, by };
   }
 
-  function summary(p, lot) {
+  function summary(p, lot, isTyp) {
     const v = val(lot, 0), lim = strictest(p, 'lead');
     let first;
-    if (typeof v !== 'number') first = `This test didn't report a lead number.`;
-    else if (lim) first = `Lead in this batch was <b>${ppb(v)} ppb</b>, ${Math.round((v / lim.ppb) * 100)}% of the strictest limit for this kind of food (${lim.who}, ${lim.ppb} ppb).`;
-    else first = `Lead in this batch was <b>${ppb(v)} ppb</b>. No limit we track covers ${esc(p.c.toLowerCase())}.`;
+    const subj = isTyp ? `In a typical batch of this product (the median of ${fmt(p.l.length)} tests), lead was` : 'Lead in this batch was';
+    if (typeof v !== 'number') first = isTyp ? `This product's tests didn't report lead numbers.` : `This test didn't report a lead number.`;
+    else if (lim) first = `${subj} <b>${ppb(v)} ppb</b>, ${Math.round((v / lim.ppb) * 100)}% of the strictest limit for this kind of food (${lim.who}, ${lim.ppb} ppb).`;
+    else first = `${subj} <b>${ppb(v)} ppb</b>. No limit we track covers ${esc(p.c.toLowerCase())}.`;
     let second = '';
     if (p.l.length > 1 && METALS.some((m) => strictest(p, m.key))) {
       const { any, by } = overCount(p);
@@ -305,11 +306,22 @@
     return `<p class="summary">${first}${second}</p>`;
   }
 
-  function renderProduct(p, lotIdx = 0) {
+  function typicalLot(p) {
+    const out = ['', ''];
+    METALS.forEach((m, i) => {
+      const vs = p.l.map((l) => val(l, i));
+      const nums = vs.filter((v) => typeof v === 'number');
+      out.push(nums.length ? median(nums) : vs.includes('nd') ? 'nd' : null);
+    });
+    return out;
+  }
+
+  function renderProduct(p, lotIdx = p.l.length > 1 ? -1 : 0) {
     $('.top').classList.add('compact');
-    const lot = p.l[lotIdx];
+    const isTyp = lotIdx < 0, lot = isTyp ? typicalLot(p) : p.l[lotIdx];
     const codes = p.u.map(([u, c]) => `<span>Barcode ${esc(digits(u).replace(/^00(?=\d{12})/, ''))}${c === 'medium' ? ' (likely match)' : ''}</span>`).join('');
-    const opts = p.l.map((l, i) => `<option value="${i}"${i === lotIdx ? ' selected' : ''}>${esc(lotLabel(l, i))}</option>`).join('');
+    const opts = `<option value="-1"${isTyp ? ' selected' : ''}>Not sure: show a typical batch (median of ${fmt(p.l.length)} tests)</option>`
+      + p.l.map((l, i) => `<option value="${i}"${i === lotIdx ? ' selected' : ''}>${esc(lotLabel(l, i))}</option>`).join('');
     const hasDates = p.l.some((l) => l[1]);
     const many = p.l.length > 1;
 
@@ -331,7 +343,7 @@
           ? `<p class="verdict">Under the ${lims.length > 1 ? `strictest limit (${top.who})` : `${top.who} limit`}: ${pct}% of ${top.ppb} ppb.</p>`
           : `<p class="verdict">Above the ${lims.length > 1 ? `strictest limit (${top.who})` : `${top.who} limit`}: ${pct}% of ${top.ppb} ppb.</p>`;
       }
-      ref += limitTable(p, m.key, top) + typicalLine(p, i, v);
+      ref += limitTable(p, m.key, top) + typicalLine(p, i, v, isTyp);
       return `<div class="metal"><div class="label">${m.label}</div>${main}${ref}
         <details><summary>What is ${m.label.toLowerCase()}?</summary><p>${esc(m.what)}</p><p><b>Why it matters:</b> ${esc(m.harm)}</p><a href="${m.url}">More from FDA</a>${lims.length ? `<p class="lims">Limits: ${lims.map((x) => `<a href="${x.url}">${x.who} ${x.ppb} ppb</a>`).join(' · ')}</p>` : ''}</details></div>`;
     }).join('');
@@ -340,13 +352,13 @@
       <div class="phead"><div class="brand">${esc(brandOf(p))} · ${esc(p.c)}</div><h2>${esc(p.n)}</h2>
         <div class="codes">${codes || '<span>No barcode matched yet</span>'}</div></div>
       ${many ? `<div class="pick"><label for="lot">Which pack do you have?</label>
-        <p class="hint">Food is made in batches, and the maker tests each one. ${hasDates ? 'Pick the date printed on your pack (usually the best-by date)' : 'Pick the batch code printed on your pack'}. Not sure? The newest is selected.</p>
+        <p class="hint">Food is made in batches, and the maker tests each one. ${hasDates ? 'Pick the date printed on your pack (usually the best-by date)' : 'Pick the batch code printed on your pack'}. Not sure? Keep the typical batch, which uses the median of all tests.</p>
         <div class="row"><select id="lot">${opts}</select></div></div>` : `<p class="hint">The maker has published one lab test for this product: ${esc(lotLabel(lot, 0))}.</p>`}
-      ${summary(p, lot)}
+      ${summary(p, lot, isTyp)}
       <div class="metals">${tiles}</div>
       <p class="small"><b>How to read this:</b> lower is better. A limit is a legal cutoff for what can be sold, not a line between safe and harmful. Being under it means the batch meets that rule, not that it's risk-free; being above it doesn't mean it will cause harm. Where there's no limit, compare with the typical level for the same kind of food: that's not a safety line either, just where this batch sits among published tests. ppb means parts per billion: micrograms of metal in each kilogram of food. "Not reported" can mean the metal wasn't found, or the maker didn't publish a number. Limits come from FDA (US), the EU and China, whichever is strictest for this kind of food. They're legal limits, not the line where food becomes harmful, and the EU's arsenic limit is for inorganic arsenic only.</p>
       ${many ? `<section class="hist"><h3>How this product has tested over time</h3>
-        <p>Each dot is one lab test of one batch. Your pick is orange, and a dashed line marks the strictest limit for that metal. Numbers vary from batch to batch, so the overall spread tells you more than any single test.</p>
+        <p>Each dot is one lab test of one batch. Your pick is orange (with "typical batch" selected, the orange dot is the median), and a dashed line marks the strictest limit for that metal. Numbers vary from batch to batch, so the overall spread tells you more than any single test.</p>
         <div id="strips">${METALS.map((m) => `<div class="strip" data-m="${m.key}"><div class="nm"></div><svg role="img"></svg></div>`).join('')}</div></section>` : ''}
       ${pestSection(p)}
       <ul class="notes">
@@ -377,7 +389,7 @@
       if (lim) s += `<line class="lim" x1="${x(lim)}" x2="${x(lim)}" y1="10" y2="32"/><text x="${x(lim) + (nearEnd ? -4 : 4)}" y="8" text-anchor="${nearEnd ? 'end' : 'start'}">${L0.who} limit ${lim} ppb</text>`;
       s += `<text x="${pad}" y="44">0</text>${nearEnd ? '' : `<text x="${W - pad}" y="44" text-anchor="end">${ppb(max / 1.08)} ppb</text>`}`;
       vals.forEach((v, i) => { if (typeof v === 'number' && i !== sel) s += `<circle class="dot" cx="${x(v).toFixed(1)}" cy="22" r="5"/>`; });
-      const sv = vals[sel];
+      const sv = sel < 0 ? (nums.length ? med : null) : vals[sel];
       if (typeof sv === 'number') s += `<circle class="sel" cx="${x(sv).toFixed(1)}" cy="22" r="8"/>`;
       svg.innerHTML = s;
       svg.setAttribute('aria-label', `${m.label}: ${nums.length} results${nums.length ? `, median ${ppb(med)} ppb` : ''}`);
