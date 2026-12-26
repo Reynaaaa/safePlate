@@ -173,6 +173,22 @@
     return L.sort((a, b) => a.ppb - b.ppb);
   }
   const strictest = (p, key) => limitsFor(p, key)[0] || null;
+  // How a value sits among all published tests of the same food type (not a limit).
+  function typical(p, mi, v) {
+    const a = D._dist[p.c + '|' + mi];
+    if (!a || a.length < 30) return null;
+    let lo = 0, hi = a.length;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (a[mid] < v) lo = mid + 1; else hi = mid; }
+    return { median: median(a), n: a.length, below: Math.round((lo / a.length) * 100) };
+  }
+  function typicalLine(p, mi, v) {
+    const t = typical(p, mi, v);
+    if (!t || typeof v !== 'number') return '';
+    const kind = esc(p.c.toLowerCase().replace(/([^s])$/, '$1s'));
+    const where = t.below >= 50 ? `higher than ${t.below}%` : `lower than ${100 - t.below}%`;
+    return `<p class="typ">Typical for ${kind}: ${ppb(t.median)} ppb (middle of ${fmt(t.n)} tests). This batch is ${where} of them.</p>`;
+  }
+
   function limitTable(p, key, top) {
     if (p.c === 'Formula' || p.c === 'Juice') return `<p class="ref">${esc(p.c)} has its own limits, not shown yet.</p>`;
     const lims = limitsFor(p, key);
@@ -239,7 +255,7 @@
           ? `<p class="verdict">Under the ${lims.length > 1 ? `strictest limit (${top.who})` : `${top.who} limit`}: ${pct}% of ${top.ppb} ppb.</p>`
           : `<p class="verdict">Above the ${lims.length > 1 ? `strictest limit (${top.who})` : `${top.who} limit`}: ${pct}% of ${top.ppb} ppb.</p>`;
       }
-      ref += limitTable(p, m.key, top);
+      ref += limitTable(p, m.key, top) + typicalLine(p, i, v);
       return `<div class="metal"><div class="label">${m.label}</div>${main}${ref}
         <details><summary>What is ${m.label.toLowerCase()}?</summary><p>${esc(m.what)}</p><p><b>Why it matters:</b> ${esc(m.harm)}</p><a href="${m.url}">More from FDA</a>${lims.length ? `<p class="lims">Limits: ${lims.map((x) => `<a href="${x.url}">${x.who} ${x.ppb} ppb</a>`).join(' · ')}</p>` : ''}</details></div>`;
     }).join('');
@@ -252,7 +268,7 @@
         <div class="row"><select id="lot">${opts}</select></div></div>` : `<p class="hint">The maker has published one lab test for this product: ${esc(lotLabel(lot, 0))}.</p>`}
       ${summary(p, lot)}
       <div class="metals">${tiles}</div>
-      <p class="small"><b>How to read this:</b> lower is better. A limit is a legal cutoff for what can be sold, not a line between safe and harmful. Being under it means the batch meets that rule, not that it's risk-free; being above it doesn't mean it will cause harm. ppb means parts per billion: micrograms of metal in each kilogram of food. "Not reported" can mean the metal wasn't found, or the maker didn't publish a number. Limits come from FDA (US), the EU and China, whichever is strictest for this kind of food. They're legal limits, not the line where food becomes harmful, and the EU's arsenic limit is for inorganic arsenic only.</p>
+      <p class="small"><b>How to read this:</b> lower is better. A limit is a legal cutoff for what can be sold, not a line between safe and harmful. Being under it means the batch meets that rule, not that it's risk-free; being above it doesn't mean it will cause harm. Where there's no limit, compare with the typical level for the same kind of food: that's not a safety line either, just where this batch sits among published tests. ppb means parts per billion: micrograms of metal in each kilogram of food. "Not reported" can mean the metal wasn't found, or the maker didn't publish a number. Limits come from FDA (US), the EU and China, whichever is strictest for this kind of food. They're legal limits, not the line where food becomes harmful, and the EU's arsenic limit is for inorganic arsenic only.</p>
       ${many ? `<section class="hist"><h3>How this product has tested over time</h3>
         <p>Each dot is one lab test of one batch. Your pick is orange, and a dashed line marks the strictest limit for that metal. Numbers vary from batch to batch, so the overall spread tells you more than any single test.</p>
         <div id="strips">${METALS.map((m) => `<div class="strip" data-m="${m.key}"><div class="nm"></div><svg role="img"></svg></div>`).join('')}</div></section>` : ''}
@@ -361,6 +377,9 @@
     D = data;
     D._lots = 0;
     D.products.forEach((p, i) => { p._i = i; p._hay = `${D.brands[p.b]} ${p.n} ${p.c} ${p.u.map((u) => u[0]).join(' ')}`.toLowerCase(); D._lots += p.l.length; });
+    D._dist = {};
+    D.products.forEach((p) => METALS.forEach((m, i) => p.l.forEach((l) => { const v = val(l, i); if (typeof v === 'number') (D._dist[p.c + '|' + i] ||= []).push(v); })));
+    Object.values(D._dist).forEach((a) => a.sort((x, y) => x - y));
     const withCode = D.products.filter((p) => p.u.some((u) => u[1] === 'high') && p.l.length >= 9);
     const seen = new Set();
     D._examples = withCode.filter((p) => !seen.has(p.b) && seen.add(p.b)).slice(0, 3);

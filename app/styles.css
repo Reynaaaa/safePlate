@@ -139,3 +139,4 @@ details a{font-weight:600;color:var(--ink)}
 .lt td{padding:4px 0;border-top:1px solid var(--line)}
 .lt td:last-child{text-align:end}
 .lt tr.top td{color:var(--ink);font-weight:600}
+.typ{margin:4px 0 0;font-size:14px;color:var(--ink)}
