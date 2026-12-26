@@ -1,6 +1,6 @@
 """Build the prototype's compact data file from the cleaned babyfood-db SQLite.
 Usage: python3 -I build_data.py <babyfood_metals.sqlite> <out.json>"""
-import sqlite3, json, sys, re, collections
+import sqlite3, json, sys, re, collections, html
 db, out = sys.argv[1], sys.argv[2]
 c = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
 METALS = ["lead", "arsenic", "cadmium", "mercury"]
@@ -28,7 +28,7 @@ def clean(t):
         t = t.encode("latin-1").decode("utf-8")
     except (UnicodeEncodeError, UnicodeDecodeError):
         pass
-    t = re.sub(r"<[^>]+>", "", t).replace("\ufe0f", "").replace("ï¸", "")
+    t = html.unescape(re.sub(r"<[^>]+>", "", t)).replace("\ufe0f", "").replace("ï¸", "")
     return re.sub(r"\s+", " ", t).strip()
 names = {}
 for b, p, cat, lot, ld, m, v, nd in rows:

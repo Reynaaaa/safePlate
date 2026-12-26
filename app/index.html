@@ -21,7 +21,10 @@
     <p class="lede">Heavy-metal results that baby food makers publish for each batch, in one place.</p>
     <form id="search" role="search" autocomplete="off">
       <label for="q" class="vh">Search a product, brand or barcode</label>
-      <input id="q" type="search" placeholder="Search a product, brand or barcode" enterkeyhint="search">
+      <div class="qwrap">
+        <input id="q" type="search" placeholder="Type a food or brand, like &quot;sweet potato&quot;" enterkeyhint="search" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="sugg">
+        <ul id="sugg" role="listbox" aria-label="Suggestions" hidden></ul>
+      </div>
       <label class="scan" for="photo">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7V4h3M21 7V4h-3M3 17v3h3M21 17v3h-3M7 8v8M10 8v8M13 8v8M16 8v8" fill="none" stroke="currentColor" stroke-width="2"/></svg>
         <span>Scan barcode</span>

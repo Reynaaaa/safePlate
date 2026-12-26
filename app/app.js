@@ -62,15 +62,46 @@
   }
 
   // ---------- search ----------
+  // Relevance search: every typed word must match a word in the brand, name or food type,
+  // as a whole word, a word start, inside a word, or with one typo. Higher score = better.
+  const norm = (s) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+  function near(a, b) { // edit distance <= 1
+    if (Math.abs(a.length - b.length) > 1) return false;
+    let i = 0, j = 0, e = 0;
+    while (i < a.length && j < b.length) {
+      if (a[i] === b[j]) { i++; j++; continue; }
+      if (++e > 1) return false;
+      if (a.length > b.length) i++; else if (b.length > a.length) j++; else { i++; j++; }
+    }
+    return e + (a.length - i) + (b.length - j) <= 1;
+  }
+  function termScore(t, words) {
+    let best = 0;
+    for (const w of words) {
+      let sc = 0;
+      if (w === t) sc = 3;
+      else if (w.startsWith(t)) sc = 2.5;
+      else if (t.length >= 3 && w.includes(t)) sc = 1.5;
+      else if (t.length >= 4 && (near(t, w) || near(t, w.slice(0, t.length)))) sc = 1;
+      if (sc > best) best = sc;
+    }
+    return best;
+  }
+  function score(p, terms) {
+    let total = 0;
+    for (const t of terms) {
+      const sName = termScore(t, p._nw), sBrand = termScore(t, p._bw) * 0.9, sCat = termScore(t, p._cw) * 0.6;
+      const s = Math.max(sName, sBrand, sCat);
+      if (!s) return 0;
+      total += s;
+    }
+    return total + Math.log10(1 + p.l.length) * 0.3 - p._nw.length * 0.04;
+  }
   function search(q) {
-    const terms = q.toLowerCase().split(/\s+/).filter(Boolean);
-    return D.products.filter((p) => {
-      if (state.brand != null && p.b !== state.brand) return false;
-      if (state.cat && p.c !== state.cat) return false;
-      if (!terms.length) return true;
-      const hay = p._hay;
-      return terms.every((t) => hay.includes(t));
-    });
+    const terms = norm(q).split(' ').filter(Boolean);
+    const pool = D.products.filter((p) => (state.brand == null || p.b === state.brand) && (!state.cat || p.c === state.cat));
+    if (!terms.length) return pool;
+    return pool.map((p) => [p, score(p, terms)]).filter(([, s]) => s > 0).sort((a, b) => b[1] - a[1]).map(([p]) => p);
   }
   function byBarcode(code) {
     const k = codeKey(code);
@@ -83,7 +114,7 @@
     $('.top').classList.remove('compact');
     const q = $('#q').value.trim();
     if (/^\d{8,14}$/.test(q.replace(/\s/g, ''))) return renderBarcode(q.replace(/\s/g, ''));
-    const res = search(q).sort((a, b) => b.l.length - a.l.length);
+    const res = q ? search(q) : search(q).sort((a, b) => b.l.length - a.l.length);
     const filtering = q || state.brand != null || state.cat;
     const totalLots = D._lots;
     const brandCounts = D.brands.map((b, i) => [i, D.products.filter((p) => p.b === i).length]).sort((a, b) => b[1] - a[1]);
@@ -107,7 +138,7 @@
     if (!filtering) html += metalGuide() + pestHome();
     html += `<div class="section"><h3>Brands</h3>
       <div class="chips">${brandCounts.map(([i, n]) => `<button type="button" class="chip" data-brand="${i}" aria-pressed="${state.brand === i}">${esc(D.brands[i])}<small>${n}</small></button>`).join('')}</div></div>`;
-    html += `<div class="filters"><span class="count">${filtering ? `${fmt(res.length)} matching product${res.length === 1 ? '' : 's'}` : 'All products, most tested first'}</span>
+    html += `<div class="filters"><span class="count">${filtering ? `${fmt(res.length)} matching product${res.length === 1 ? '' : 's'}${q ? ', best matches first' : ''}` : 'All products, most tested first'}</span>
       ${cats.map(([c, n]) => `<button type="button" class="chip" data-cat="${esc(c)}" aria-pressed="${state.cat === c}">${esc(c)}<small>${n}</small></button>`).join('')}</div>`;
     if (!res.length) {
       html += `<div class="empty"><h2>No products match</h2><p>Try a shorter search, such as one ingredient or the brand name.</p></div>`;
@@ -389,9 +420,58 @@
   }
   function scanMsg(t) { const el = $('#scan-msg'); el.textContent = t; el.hidden = !t; }
 
+  // ---------- type-ahead suggestions ----------
+  let sugg = [], active = -1;
+  function hilite(text, terms) {
+    let out = esc(text);
+    terms.filter((t) => t.length > 1).forEach((t) => { out = out.replace(new RegExp(`(^|[^a-z])(${t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'gi'), '$1<mark>$2</mark>'); });
+    return out;
+  }
+  function showSugg() {
+    const q = $('#q').value, list = $('#sugg');
+    const terms = norm(q).split(' ').filter(Boolean);
+    if (!D || !terms.length || /^\d{6,}$/.test(q.replace(/\s/g, ''))) return hideSugg();
+    const brands = D.brands.map((b, i) => [i, terms.every((t) => termScore(t, norm(b).split(' ')) >= 2.5)]).filter(([, ok]) => ok).slice(0, 2).map(([i]) => ({ brand: i }));
+    const prods = search(q).slice(0, 8 - brands.length).map((p) => ({ p }));
+    sugg = [...brands, ...prods]; active = -1;
+    if (!sugg.length) {
+      list.innerHTML = `<li class="none">No matches. Try one ingredient, like "pear", or a brand.</li>`;
+    } else {
+      list.innerHTML = sugg.map((s, i) => s.brand != null
+        ? `<li role="option" id="sg${i}" data-i="${i}"><span class="sn">All ${hilite(D.brands[s.brand], terms)} products</span><span class="sm">Brand · ${D.products.filter((p) => p.b === s.brand).length} products</span></li>`
+        : `<li role="option" id="sg${i}" data-i="${i}"><span class="sn">${hilite(s.p.n, terms)}</span><span class="sm">${hilite(brandOf(s.p), terms)} · ${esc(s.p.c)} · ${fmt(s.p.l.length)} lab test${s.p.l.length === 1 ? '' : 's'}</span></li>`).join('');
+    }
+    list.hidden = false; $('#q').setAttribute('aria-expanded', 'true');
+  }
+  function hideSugg() { const l = $('#sugg'); l.hidden = true; l.innerHTML = ''; sugg = []; active = -1; $('#q').setAttribute('aria-expanded', 'false'); $('#q').removeAttribute('aria-activedescendant'); }
+  function setActive(i) {
+    const items = [...document.querySelectorAll('#sugg [role=option]')];
+    if (!items.length) return;
+    active = (i + items.length) % items.length;
+    items.forEach((el, k) => el.setAttribute('aria-selected', k === active));
+    $('#q').setAttribute('aria-activedescendant', items[active].id);
+    items[active].scrollIntoView({ block: 'nearest' });
+  }
+  function pick(i) {
+    const s = sugg[i]; if (!s) return;
+    hideSugg(); $('#q').blur();
+    if (s.brand != null) { $('#q').value = ''; state.brand = s.brand; state.cat = null; state.shown = PAGE; if (location.hash) location.hash = ''; else renderHome(); }
+    else location.hash = `p${s.p._i}`;
+  }
+  $('#q').addEventListener('keydown', (e) => {
+    if ($('#sugg').hidden) return;
+    if (e.key === 'ArrowDown') { e.preventDefault(); setActive(active + 1); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); setActive(active - 1); }
+    else if (e.key === 'Enter' && active >= 0) { e.preventDefault(); pick(active); }
+    else if (e.key === 'Escape') hideSugg();
+  });
+  $('#sugg').addEventListener('pointerdown', (e) => { const li = e.target.closest('[data-i]'); if (li) { e.preventDefault(); pick(+li.dataset.i); } });
+  $('#q').addEventListener('focus', showSugg);
+  $('#q').addEventListener('blur', () => setTimeout(hideSugg, 120));
+
   // ---------- events ----------
-  $('#search').addEventListener('submit', (e) => { e.preventDefault(); $('#q').blur(); if (location.hash) location.hash = ''; else renderHome(); });
-  $('#q').addEventListener('input', () => { state.shown = PAGE; if (!D) return; if (location.hash) history.replaceState(null, '', location.pathname + location.search); renderHome(); });
+  $('#search').addEventListener('submit', (e) => { e.preventDefault(); hideSugg(); $('#q').blur(); if (location.hash) location.hash = ''; else renderHome(); });
+  $('#q').addEventListener('input', () => { state.shown = PAGE; if (!D) return; showSugg(); if (location.hash) history.replaceState(null, '', location.pathname + location.search); renderHome(); });
   $('#photo').addEventListener('change', async (e) => {
     const f = e.target.files[0];
     e.target.value = '';
@@ -424,7 +504,7 @@
   fetch('data/products.json').then((r) => r.json()).then((data) => {
     D = data;
     D._lots = 0;
-    D.products.forEach((p, i) => { p._i = i; p._hay = `${D.brands[p.b]} ${p.n} ${p.c} ${p.u.map((u) => u[0]).join(' ')}`.toLowerCase(); D._lots += p.l.length; });
+    D.products.forEach((p, i) => { p._i = i; p._hay = `${D.brands[p.b]} ${p.n} ${p.c} ${p.u.map((u) => u[0]).join(' ')}`.toLowerCase(); p._nw = norm(p.n).split(' '); p._bw = norm(D.brands[p.b]).split(' '); p._cw = norm(p.c).split(' '); D._lots += p.l.length; });
     D._dist = {};
     D.products.forEach((p) => METALS.forEach((m, i) => p.l.forEach((l) => { const v = val(l, i); if (typeof v === 'number') (D._dist[p.c + '|' + i] ||= []).push(v); })));
     Object.values(D._dist).forEach((a) => a.sort((x, y) => x - y));
