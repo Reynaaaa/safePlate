@@ -149,17 +149,55 @@
       <p>Only about 1 in 6 products has a matched barcode so far. Try searching by brand or product name instead. If it's a baby food sold in California, the QR code on its pack also leads to the maker's own results.</p></div>`;
   }
 
+  // Limits that apply to a product, per metal. Values in ppb (µg/kg) as sold.
+  // FDA: lead action levels (Jan 2025). EU: Regulation (EU) 2023/915, baby food
+  // and processed cereal-based food. China: GB 2762-2022, canned complementary food.
+  const EU_URL = 'https://eur-lex.europa.eu/eli/reg/2023/915/oj/eng';
+  const CN_URL = 'https://food.chemlinked.com/database/view/3048';
+  const FDA_LEAD_URL = 'https://www.fda.gov/regulatory-information/search-fda-guidance-documents/guidance-industry-action-levels-lead-processed-food-intended-babies-and-young-children';
+  const CEREALISH = new Set(['Cereal', 'Snack', 'Teether', 'Puffs & melts']);
+  const WET = new Set(['Pouch', 'Jar', 'Meal', 'Baby food', 'Yogurt']);
+  function limitsFor(p, key) {
+    if (p.c === 'Formula' || p.c === 'Juice') return [];
+    const L = [];
+    if (key === 'lead') {
+      if (p.pb) L.push({ who: 'FDA', ppb: p.pb, url: FDA_LEAD_URL });
+      L.push({ who: 'EU', ppb: 20, url: EU_URL });
+    } else if (key === 'arsenic') {
+      if (!CEREALISH.has(p.c)) L.push({ who: 'EU', ppb: 20, url: EU_URL, inorganic: true });
+    } else if (key === 'cadmium') {
+      L.push({ who: 'EU', ppb: 40, url: EU_URL });
+    } else if (key === 'mercury') {
+      if (WET.has(p.c)) L.push({ who: 'China', ppb: 20, url: CN_URL });
+    }
+    return L.sort((a, b) => a.ppb - b.ppb);
+  }
+  const strictest = (p, key) => limitsFor(p, key)[0] || null;
+  function overCount(p) {
+    const by = {}; let any = 0;
+    p.l.forEach((l) => {
+      let hit = false;
+      METALS.forEach((m, i) => {
+        const lim = strictest(p, m.key), v = val(l, i);
+        if (lim && !lim.inorganic && typeof v === 'number' && v > lim.ppb) { by[m.label] = (by[m.label] || 0) + 1; hit = true; }
+      });
+      if (hit) any++;
+    });
+    return { any, by };
+  }
+
   function summary(p, lot) {
-    const leads = p.l.map((l) => val(l, 0)).filter((v) => typeof v === 'number');
-    const v = val(lot, 0);
+    const v = val(lot, 0), lim = strictest(p, 'lead');
     let first;
     if (typeof v !== 'number') first = `This test didn't report a lead number.`;
-    else if (p.pb) first = `Lead in this batch was <b>${ppb(v)} ppb</b>, ${Math.round((v / p.pb) * 100)}% of FDA's limit for this kind of food.`;
-    else first = `Lead in this batch was <b>${ppb(v)} ppb</b>. FDA hasn't set a lead limit for ${esc(p.c.toLowerCase())}s.`;
+    else if (lim) first = `Lead in this batch was <b>${ppb(v)} ppb</b>, ${Math.round((v / lim.ppb) * 100)}% of the strictest limit for this kind of food (${lim.who}, ${lim.ppb} ppb).`;
+    else first = `Lead in this batch was <b>${ppb(v)} ppb</b>. No limit we track covers ${esc(p.c.toLowerCase())}.`;
     let second = '';
-    if (p.pb && leads.length > 1) {
-      const over = leads.filter((x) => x > p.pb).length;
-      second = over ? ` In <b>${over} of ${leads.length}</b> published tests, lead was above that limit.` : ` In all ${leads.length} published tests, lead stayed under that limit.`;
+    if (p.l.length > 1 && METALS.some((m) => strictest(p, m.key))) {
+      const { any, by } = overCount(p);
+      second = any
+        ? ` Across all ${p.l.length} published tests, <b>${any}</b> had at least one metal above a limit shown below (${Object.entries(by).map(([k, n]) => `${k.toLowerCase()}: ${n}`).join(', ')}).`
+        : ` Across all ${p.l.length} published tests, every metal stayed under the limits shown below.`;
     }
     return `<p class="summary">${first}${second}</p>`;
   }
@@ -178,17 +216,22 @@
       if (v === 'nd') main = `<div class="val na">Not detected</div>`;
       else if (v == null) main = `<div class="val na">Not reported</div>`;
       else main = `<div class="val">${ppb(v)}<small>ppb</small></div>`;
+      const lims = limitsFor(p, m.key), top = lims[0];
       let ref = '';
-      if (m.key === 'lead' && p.pb && typeof v === 'number') {
-        const pct = Math.round((v / p.pb) * 100);
-        ref = `<div class="meter" aria-hidden="true"><span style="width:${Math.min(pct, 100)}%"></span></div>
-          <p class="ref">${pct}% of FDA's limit (${p.pb} ppb) for this kind of food</p>`;
-      } else if (m.key === 'lead' && p.pb) ref = `<p class="ref">FDA's limit for this kind of food: ${p.pb} ppb</p>`;
-      else if (m.key === 'lead') ref = `<p class="ref">FDA hasn't set a lead limit for ${esc(p.c.toLowerCase())}s yet</p>`;
-      else if (m.key === 'arsenic') ref = `<p class="ref">No FDA limit that applies here (FDA's only one is for rice cereal)</p>`;
-      else ref = `<p class="ref">FDA hasn't set a limit for baby food</p>`;
+      if (top && typeof v === 'number') {
+        const pct = Math.round((v / top.ppb) * 100);
+        ref = `<div class="meter" aria-hidden="true"><span style="width:${Math.min(pct, 100)}%"></span></div>`;
+        if (top.inorganic) ref += v <= top.ppb
+          ? `<p class="ref">${pct}% of the EU limit for inorganic arsenic (${top.ppb} ppb). This is total arsenic, so the inorganic part is lower still.</p>`
+          : `<p class="ref">Above the EU's ${top.ppb} ppb limit for inorganic arsenic, but this is total arsenic and only part of it is inorganic, so we can't tell if it would pass.</p>`;
+        else ref += `<p class="ref"><b>${pct}%</b> of the strictest limit: ${top.who}, ${top.ppb} ppb</p>`;
+      } else if (top) ref = `<p class="ref">Strictest limit: ${top.who}, ${top.ppb} ppb</p>`;
+      else if (p.c === 'Formula' || p.c === 'Juice') ref = `<p class="ref">${esc(p.c)} has its own limits, not shown yet</p>`;
+      else if (m.key === 'arsenic') ref = `<p class="ref">No FDA or EU limit for this kind of food (FDA's is for rice cereal only)</p>`;
+      else ref = `<p class="ref">No FDA, EU or China limit for this kind of food</p>`;
+      if (lims.length > 1) ref += `<p class="ref also">Also: ${lims.slice(1).map((x) => `${x.who} ${x.ppb} ppb`).join(', ')}</p>`;
       return `<div class="metal"><div class="label">${m.label}</div>${main}${ref}
-        <details><summary>What is ${m.label.toLowerCase()}?</summary><p>${esc(m.what)}</p><p><b>Why it matters:</b> ${esc(m.harm)}</p><a href="${m.url}">More from FDA</a></details></div>`;
+        <details><summary>What is ${m.label.toLowerCase()}?</summary><p>${esc(m.what)}</p><p><b>Why it matters:</b> ${esc(m.harm)}</p><a href="${m.url}">More from FDA</a>${lims.length ? `<p class="lims">Limits: ${lims.map((x) => `<a href="${x.url}">${x.who} ${x.ppb} ppb</a>`).join(' · ')}</p>` : ''}</details></div>`;
     }).join('');
 
     $('#view').innerHTML = `<a class="back" href="#" data-home>← All products</a>
@@ -199,9 +242,9 @@
         <div class="row"><select id="lot">${opts}</select></div></div>` : `<p class="hint">The maker has published one lab test for this product: ${esc(lotLabel(lot, 0))}.</p>`}
       ${summary(p, lot)}
       <div class="metals">${tiles}</div>
-      <p class="small">ppb means parts per billion: micrograms of metal in each kilogram of food. "Not reported" can mean the metal wasn't found, or the maker didn't publish a number. FDA limits are the levels it enforces, not the line where food becomes harmful.</p>
+      <p class="small">ppb means parts per billion: micrograms of metal in each kilogram of food. "Not reported" can mean the metal wasn't found, or the maker didn't publish a number. Limits come from FDA (US), the EU and China, whichever is strictest for this kind of food. They're legal limits, not the line where food becomes harmful, and the EU's arsenic limit is for inorganic arsenic only.</p>
       ${many ? `<section class="hist"><h3>How this product has tested over time</h3>
-        <p>Each dot is one lab test of one batch. Your pick is orange${p.pb ? ', and the dashed line is FDA\'s lead limit' : ''}. Numbers vary from batch to batch, so the overall spread tells you more than any single test.</p>
+        <p>Each dot is one lab test of one batch. Your pick is orange, and a dashed line marks the strictest limit for that metal. Numbers vary from batch to batch, so the overall spread tells you more than any single test.</p>
         <div id="strips">${METALS.map((m) => `<div class="strip" data-m="${m.key}"><div class="nm"></div><svg role="img"></svg></div>`).join('')}</div></section>` : ''}
       <ul class="notes">
         <li>These are the maker's own lab results, published under California law. SafePlate hasn't checked them.</li>
@@ -223,12 +266,12 @@
       row.querySelector('.nm').innerHTML = `${m.label}<small>${nums.length ? `median ${ppb(med)} · range ${ppb(Math.min(...nums))}–${ppb(Math.max(...nums))} ppb` : 'no numbers reported'}</small>`;
       const svg = row.querySelector('svg');
       const W = svg.clientWidth || 300, H = 44, pad = 8;
-      const lim = m.key === 'lead' && p.pb ? p.pb : null;
+      const L0 = strictest(p, m.key), lim = L0 ? L0.ppb : null;
       const max = Math.max(...nums, lim || 0, 1) * 1.08;
       const x = (v) => pad + (v / max) * (W - pad * 2);
       let s = `<line class="axis" x1="${pad}" x2="${W - pad}" y1="22" y2="22"/>`;
       const nearEnd = lim && x(lim) > W - 120;
-      if (lim) s += `<line class="lim" x1="${x(lim)}" x2="${x(lim)}" y1="10" y2="32"/><text x="${x(lim) + (nearEnd ? -4 : 4)}" y="8" text-anchor="${nearEnd ? 'end' : 'start'}">FDA level ${lim} ppb</text>`;
+      if (lim) s += `<line class="lim" x1="${x(lim)}" x2="${x(lim)}" y1="10" y2="32"/><text x="${x(lim) + (nearEnd ? -4 : 4)}" y="8" text-anchor="${nearEnd ? 'end' : 'start'}">${L0.who} limit ${lim} ppb</text>`;
       s += `<text x="${pad}" y="44">0</text>${nearEnd ? '' : `<text x="${W - pad}" y="44" text-anchor="end">${ppb(max / 1.08)} ppb</text>`}`;
       vals.forEach((v, i) => { if (typeof v === 'number' && i !== sel) s += `<circle class="dot" cx="${x(v).toFixed(1)}" cy="22" r="5"/>`; });
       const sv = vals[sel];

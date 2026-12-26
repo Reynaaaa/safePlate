@@ -132,3 +132,5 @@ details{font-size:14px;color:var(--mute);border-top:1px solid var(--line);paddin
 summary{cursor:pointer;font-weight:600;color:var(--ink);min-height:32px;display:flex;align-items:center}
 details p{margin:6px 0}
 details a{font-weight:600;color:var(--ink)}
+.metal .ref.also{font-size:13px}
+.lims{font-size:13px}
