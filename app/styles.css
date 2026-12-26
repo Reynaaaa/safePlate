@@ -164,3 +164,4 @@ details a{font-weight:600;color:var(--ink)}
 #sugg .sm{font-size:13px;color:var(--mute)}
 #sugg .none{color:var(--mute);cursor:default}
 #sugg mark{background:none;color:inherit;text-decoration:underline;text-decoration-color:var(--acc);text-decoration-thickness:2px;text-underline-offset:2px}
+.pick .fresh{border-top:1px solid var(--line);padding-top:10px}

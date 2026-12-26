@@ -131,6 +131,7 @@
         <div><b>${fmt(D.products.length)}</b>products</div>
         <div><b>${D.brands.length}</b>brands</div>
         <div><b>${fmt(totalLots)}</b>published lab tests</div>
+        <div><b>Apr 2026</b>data last collected</div>
       </div>
       <div class="section"><h3>Try a product with a barcode</h3><p>Scan or type one of these barcodes, or tap to open it.</p>
         <ul class="list">${D._examples.map(card).join('')}</ul></div>`;
@@ -353,6 +354,7 @@
         <div class="codes">${codes || '<span>No barcode matched yet</span>'}</div></div>
       ${many ? `<div class="pick"><label for="lot">Which pack do you have?</label>
         <p class="hint">Food is made in batches, and the maker tests each one. ${hasDates ? 'Pick the date printed on your pack (usually the best-by date)' : 'Pick the batch code printed on your pack'}. Not sure? Keep the typical batch, which uses the median of all tests.</p>
+        ${hasDates ? `<p class="hint fresh">Newest date we have for this product: <b>${esc(dateLabel(latestDate(p)))}</b>. Our data was collected in April 2026, so packs with a later date aren't here yet. For those, use the typical batch, or scan the QR code on the pack to see the maker's own result.</p>` : ''}
         <div class="row"><select id="lot">${opts}</select></div></div>` : `<p class="hint">The maker has published one lab test for this product: ${esc(lotLabel(lot, 0))}.</p>`}
       ${summary(p, lot, isTyp)}
       <div class="metals">${tiles}</div>
