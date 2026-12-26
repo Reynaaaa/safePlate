@@ -104,7 +104,7 @@
       <div class="section"><h3>Try a product with a barcode</h3><p>Scan or type one of these barcodes, or tap to open it.</p>
         <ul class="list">${D._examples.map(card).join('')}</ul></div>`;
     }
-    if (!filtering) html += metalGuide();
+    if (!filtering) html += metalGuide() + pestHome();
     html += `<div class="section"><h3>Brands</h3>
       <div class="chips">${brandCounts.map(([i, n]) => `<button type="button" class="chip" data-brand="${i}" aria-pressed="${state.brand === i}">${esc(D.brands[i])}<small>${n}</small></button>`).join('')}</div></div>`;
     html += `<div class="filters"><span class="count">${filtering ? `${fmt(res.length)} matching product${res.length === 1 ? '' : 's'}` : 'All products, most tested first'}</span>
@@ -132,6 +132,45 @@
       <div class="name">${esc(p.n)}</div>
       <div class="facts"><span class="tag">${esc(p.c)}</span><span>${fmt(p.l.length)} lab test${p.l.length === 1 ? '' : 's'}</span>${ld ? `<span>latest ${esc(dateLabel(ld))}</span>` : ''}${p.u.length ? `<span>Barcode ${esc(digits(p.u[0][0]).replace(/^00(?=\d{12})/, ''))}</span>` : ''}</div>
     </a></li>`;
+  }
+
+  // ---------- pesticides (USDA PDP 2022, by food, not by brand) ----------
+  const PEST_FOODS = [
+    ['Pears', /\bpears?\b|pear-/i], ['Peaches', /\bpeach(es)?\b/i],
+    ['Green beans', /\bgreen beans?\b|\bgrean beans?\b/i], ['Sweet potatoes', /\bsweet potato(es)?\b/i],
+  ];
+  const pestMatches = (p) => (PEST ? PEST_FOODS.filter(([, re]) => re.test(p.n)).map(([f]) => f) : []);
+  function pestBlock(food, inProduct) {
+    const f = PEST.foods[food];
+    const top = f.pesticides.slice(0, 5);
+    const rows = top.map((x) => `<tr><td>${esc(x.name.replace(/,? ?Total.*$/, '').replace(/ \(.*\)$/, ''))}</td>
+      <td>${Math.round(x.pct)}%<div class="pbar"><span style="width:${x.pct}%"></span></div></td>
+      <td>${x.maxPctLimit != null ? `${x.maxPctLimit < 1 ? '<1' : Math.round(x.maxPctLimit)}%` : esc(x.limitNote || 'no limit')}</td></tr>`).join('');
+    const orgLine = f.organicSamples >= 10 ? ` Organic samples weren't residue-free either: ${f.organicWithResidue} of ${f.organicSamples} had some.` : '';
+    return `<div class="pest">
+      <h4>${inProduct ? `Baby food made from ${food.toLowerCase()}` : esc(food)}</h4>
+      <p class="pbig"><b>${Math.round(f.pctWithResidue)}%</b> of ${f.samples} jars and pouches had at least one pesticide residue.</p>
+      <p class="ref">${f.overLimit ? `${f.overLimit} were over an EPA limit.` : 'None were over EPA\'s legal limits.'}${f.noToleranceDetects ? ` ${f.noToleranceDetects} had a trace of a pesticide EPA hasn't set a limit for on this food (${esc(f.noTolerancePesticides.join(', '))}).` : ''}${orgLine}</p>
+      ${top.length ? `<table class="ptab"><thead><tr><th>Most often found</th><th>Found in</th><th>Highest, as % of EPA limit</th></tr></thead><tbody>${rows}</tbody></table>` : ''}
+    </div>`;
+  }
+  function pestSection(p) {
+    if (!PEST) return '';
+    const foods = pestMatches(p);
+    if (!foods.length) return `<section class="hist"><h3>Pesticides</h3><p>USDA hasn't recently tested baby food made from this product's main ingredients, and brands don't publish pesticide results. So we can't show pesticide information for it yet.</p></section>`;
+    return `<section class="hist"><h3>Pesticides</h3>
+      <p>Brands don't publish pesticide tests, so this comes from USDA, which bought baby food from stores nationwide in 2022 and tested it for hundreds of pesticides. It covers many brands, not this exact product${foods.length > 1 || !new RegExp('^\\s*(organic\\s+)?' + foods[0].replace(/s$/, ''), 'i').test(p.n) ? ', and USDA tested single-ingredient baby food, not this blend' : ''}.</p>
+      <div class="pests">${foods.map((f) => pestBlock(f, true)).join('')}</div>
+      <details><summary>What are pesticide residues?</summary><p>Tiny amounts of the chemicals used to protect crops from insects, weeds and fungus that are still on food when it's eaten. EPA sets a legal limit (tolerance) for each pesticide on each food, and by law it must build in an extra safety margin for infants and children. Being under the limit means the food meets that rule. Washing and peeling can't remove residues from food that's already processed into purees.</p>
+      <a href="${esc(PEST.url)}">USDA Pesticide Data Program</a></details></section>`;
+  }
+  function pestHome() {
+    if (!PEST) return '';
+    const foods = Object.entries(PEST.foods);
+    return `<div class="section"><h3>Pesticides in baby food</h3>
+      <p>Brands don't publish pesticide tests. USDA does test baby food: in 2022 it checked ${fmt(foods.reduce((a, [, f]) => a + f.samples, 0))} jars and pouches for hundreds of pesticides. None were over EPA's legal limits, but how often residues showed up varied a lot by food.</p>
+      <div class="pbars">${foods.sort((a, b) => b[1].pctWithResidue - a[1].pctWithResidue).map(([n, f]) => `<div class="prow"><span>${esc(n)}</span><div class="pbar big"><span style="width:${f.pctWithResidue}%"></span></div><b>${Math.round(f.pctWithResidue)}%</b></div>`).join('')}</div>
+      <p class="small">Share of samples with at least one pesticide residue. Source: <a href="${esc(PEST.url)}">USDA Pesticide Data Program</a>, 2022.</p></div>`;
   }
 
   function renderBarcode(code) {
@@ -278,6 +317,7 @@
       ${many ? `<section class="hist"><h3>How this product has tested over time</h3>
         <p>Each dot is one lab test of one batch. Your pick is orange, and a dashed line marks the strictest limit for that metal. Numbers vary from batch to batch, so the overall spread tells you more than any single test.</p>
         <div id="strips">${METALS.map((m) => `<div class="strip" data-m="${m.key}"><div class="nm"></div><svg role="img"></svg></div>`).join('')}</div></section>` : ''}
+      ${pestSection(p)}
       <ul class="notes">
         <li>These are the maker's own lab results, published under California law. SafePlate hasn't checked them.</li>
         <li>What matters most is how much and how often over time. One higher batch isn't an emergency.</li>
@@ -379,6 +419,8 @@
   reflow.observe(document.body);
 
   // ---------- boot ----------
+  let PEST = null;
+  fetch('data/pesticides.json').then((r) => r.json()).then((d) => { PEST = d; route(); }).catch(() => {});
   fetch('data/products.json').then((r) => r.json()).then((data) => {
     D = data;
     D._lots = 0;
